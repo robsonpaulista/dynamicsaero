@@ -18,6 +18,7 @@ import type { Aerodromo } from "@/data/aerodromos";
 import { mesclarContasPlano } from "@/data/plano-contas";
 import { carregarOperacao, gravarOperacao } from "@/services/banco";
 import type {
+  AbastecimentoManual,
   Aircraft,
   Aporte,
   ContaPlano,
@@ -53,6 +54,8 @@ export type BaseDados = {
   aerodromos: Aerodromo[];
   /** Alocação manual Vibra: trecho → comprovante. */
   alocacoesVibra: AlocacaoVibra[];
+  /** Abastecimentos incluídos manualmente pelo usuário. */
+  abastecimentosManuais: AbastecimentoManual[];
 };
 
 export const INITIAL_BASE: BaseDados = {
@@ -70,11 +73,13 @@ export const INITIAL_BASE: BaseDados = {
   contas: CONTAS,
   aerodromos: AERODROMOS_SEED,
   alocacoesVibra: [],
+  abastecimentosManuais: [],
 };
 
 const STORAGE_KEY = "dynamics-aero-dados-v1";
 const SEED_KEY = "dynamics-aero-seed-v1";
 const ALOCACOES_VIBRA_KEY = "dynamics-aero-alocacoes-vibra-v1";
+const ABASTECIMENTOS_MANUAIS_KEY = "dynamics-aero-abastecimentos-manuais-v1";
 
 let current: BaseDados = INITIAL_BASE;
 let hidratado = false;
@@ -125,6 +130,78 @@ function mesclarAlocacoes(
   return [...mapa.values()];
 }
 
+function normalizarAbastecimentoManual(item: unknown): AbastecimentoManual | null {
+  if (typeof item !== "object" || item === null) return null;
+  const r = item as Record<string, unknown>;
+  const id = String(r.id ?? "").trim();
+  const referencia = String(r.referencia ?? "").trim();
+  const date = String(r.date ?? "").trim();
+  const icao = String(r.icao ?? "")
+    .trim()
+    .toUpperCase();
+  const litros = Number(r.litros);
+  if (!id || !date || !icao || !(litros > 0)) return null;
+  const amountRaw = r.notaAmount;
+  const notaAmount =
+    amountRaw != null && amountRaw !== "" && Number.isFinite(Number(amountRaw))
+      ? Number(amountRaw)
+      : null;
+  const cidade = r.cidade ? String(r.cidade).trim() : null;
+  const notaNumero = r.notaNumero ? String(r.notaNumero).trim() : null;
+  const partnerId = r.partnerId ? String(r.partnerId).trim() : null;
+  const observacao = r.observacao ? String(r.observacao).trim() : null;
+  const arquivo = r.arquivo ? String(r.arquivo).trim() : null;
+  const anexoUrl = r.anexoUrl ? String(r.anexoUrl).trim() : null;
+  return {
+    id,
+    referencia: referencia || id.replace(/^abast-manual-/, ""),
+    date,
+    icao,
+    cidade,
+    litros,
+    notaAmount,
+    notaNumero,
+    partnerId,
+    observacao,
+    arquivo,
+    anexoUrl,
+  };
+}
+
+function salvarAbastecimentosManuaisLocais(itens: AbastecimentoManual[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(ABASTECIMENTOS_MANUAIS_KEY, JSON.stringify(itens));
+  } catch {
+    // ignore quota / private mode
+  }
+}
+
+function lerAbastecimentosManuaisLocais(): AbastecimentoManual[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const bruto = window.localStorage.getItem(ABASTECIMENTOS_MANUAIS_KEY);
+    if (!bruto) return [];
+    const parsed: unknown = JSON.parse(bruto);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .map(normalizarAbastecimentoManual)
+      .filter((item): item is AbastecimentoManual => item != null);
+  } catch {
+    return [];
+  }
+}
+
+function mesclarAbastecimentosManuais(
+  primario: AbastecimentoManual[] | undefined,
+  secundario: AbastecimentoManual[] | undefined,
+): AbastecimentoManual[] {
+  const mapa = new Map<string, AbastecimentoManual>();
+  for (const item of secundario ?? []) mapa.set(item.id, item);
+  for (const item of primario ?? []) mapa.set(item.id, item);
+  return [...mapa.values()];
+}
+
 export function getPronto(): boolean {
   return hidratado;
 }
@@ -158,6 +235,7 @@ function mensagem(error: unknown): string {
 
 function persistir(next: BaseDados): void {
   salvarAlocacoesLocais(next.alocacoesVibra ?? []);
+  salvarAbastecimentosManuaisLocais(next.abastecimentosManuais ?? []);
   const marca = ++geracao;
   void gravarOperacao(next)
     .then(() => {
@@ -177,6 +255,7 @@ export function updateBase(recipe: (atual: BaseDados) => BaseDados): void {
     pendenciasAntesHidratacao.push(recipe);
     current = recipe(current);
     salvarAlocacoesLocais(current.alocacoesVibra ?? []);
+    salvarAbastecimentosManuaisLocais(current.abastecimentosManuais ?? []);
     emit();
     return;
   }
@@ -221,6 +300,9 @@ function lerBase(parsed: unknown): BaseDados | null {
       abastecimentoId: String(item.abastecimentoId ?? "").trim(),
     }))
     .filter((item) => item.legId && item.abastecimentoId);
+  const abastecimentosManuais = (asArray<unknown>(parsed.abastecimentosManuais) ?? [])
+    .map(normalizarAbastecimentoManual)
+    .filter((item): item is AbastecimentoManual => item != null);
   if (!aircraft || !partners || !crew || !hangars || !seguros || !itineraries || !maintenance) {
     return null;
   }
@@ -239,6 +321,7 @@ function lerBase(parsed: unknown): BaseDados | null {
     contas,
     aerodromos,
     alocacoesVibra,
+    abastecimentosManuais,
   };
 }
 
@@ -258,21 +341,33 @@ export async function hidratarBanco(): Promise<void> {
     const remoto = remotoBruto != null ? lerBase(remotoBruto) : null;
 
     const alocacoesLocais = lerAlocacoesLocais();
+    const abastManuaisLocais = lerAbastecimentosManuaisLocais();
     if (seedNovo) {
       // Novo seed de dados (itinerários etc.), mas preserva alocações manuais Vibra.
       const alocacoesPreservadas = mesclarAlocacoes(remoto?.alocacoesVibra, alocacoesLocais);
+      const abastPreservados = mesclarAbastecimentosManuais(
+        remoto?.abastecimentosManuais,
+        abastManuaisLocais,
+      );
       current = {
         ...INITIAL_BASE,
         alocacoesVibra: alocacoesPreservadas,
+        abastecimentosManuais: abastPreservados,
       };
       salvarAlocacoesLocais(alocacoesPreservadas);
+      salvarAbastecimentosManuaisLocais(abastPreservados);
       await gravarOperacao(current);
       window.localStorage.setItem(SEED_KEY, SEED_OPERACAO);
     } else if (remoto && remoto.aircraft.length > 0) {
       const alocacoesMescladas = mesclarAlocacoes(remoto.alocacoesVibra, alocacoesLocais);
+      const abastMesclados = mesclarAbastecimentosManuais(
+        remoto.abastecimentosManuais,
+        abastManuaisLocais,
+      );
       current = {
         ...remoto,
         alocacoesVibra: alocacoesMescladas,
+        abastecimentosManuais: abastMesclados,
       };
       const remotoSerial = JSON.stringify(remoto.alocacoesVibra ?? []);
       const mescladoSerial = JSON.stringify(alocacoesMescladas);
@@ -280,12 +375,15 @@ export async function hidratarBanco(): Promise<void> {
         await gravarOperacao(current);
       }
       salvarAlocacoesLocais(alocacoesMescladas);
+      salvarAbastecimentosManuaisLocais(abastMesclados);
     } else {
       current = {
         ...INITIAL_BASE,
         alocacoesVibra: alocacoesLocais,
+        abastecimentosManuais: abastManuaisLocais,
       };
       salvarAlocacoesLocais(alocacoesLocais);
+      salvarAbastecimentosManuaisLocais(abastManuaisLocais);
       await gravarOperacao(current);
     }
 
@@ -294,6 +392,7 @@ export async function hidratarBanco(): Promise<void> {
         current = recipe(current);
       }
       salvarAlocacoesLocais(current.alocacoesVibra ?? []);
+      salvarAbastecimentosManuaisLocais(current.abastecimentosManuais ?? []);
       await gravarOperacao(current);
     }
 
@@ -312,6 +411,7 @@ export function restaurarDemonstracao(): void {
   if (typeof window !== "undefined") {
     window.localStorage.removeItem(STORAGE_KEY);
     window.localStorage.removeItem(ALOCACOES_VIBRA_KEY);
+    window.localStorage.removeItem(ABASTECIMENTOS_MANUAIS_KEY);
     window.localStorage.setItem(SEED_KEY, SEED_OPERACAO);
   }
   hidratado = true;

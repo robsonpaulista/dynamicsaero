@@ -1,5 +1,8 @@
-import { ABASTECIMENTOS_VIBRA, FATURAMENTO_VIBRA, NOTAS_FISCAIS } from "@/data/caso-real";
-import { validarOrigemAbastecimentoVibra } from "@/services/alocacoes-vibra";
+import { FATURAMENTO_VIBRA, NOTAS_FISCAIS } from "@/data/caso-real";
+import {
+  listarAbastecimentosVibra,
+  validarOrigemAbastecimentoVibra,
+} from "@/services/alocacoes-vibra";
 import { getBase } from "@/services/dados";
 import {
   aerodromoLabel,
@@ -1046,7 +1049,7 @@ export function notasProximasVibra(
     porAbast.set(aloc.abastecimentoId, atual);
   }
 
-  return ABASTECIMENTOS_VIBRA.filter((abast) => {
+  return listarAbastecimentosVibra().filter((abast) => {
     if (!matchesMonth(abast.date.slice(0, 7), months)) {
       // ainda inclui se cair na janela dos trechos selecionados
       const deltaIni = deltaDiasEntre(abast.date, inicio);
@@ -1152,7 +1155,8 @@ export function conferenciaVibraPorDataDoc(
   const alocPorLeg = new Map(
     (getBase().alocacoesVibra ?? []).map((item) => [item.legId, item.abastecimentoId]),
   );
-  const abastPorId = new Map(ABASTECIMENTOS_VIBRA.map((item) => [item.id, item]));
+  const abastecimentos = listarAbastecimentosVibra();
+  const abastPorId = new Map(abastecimentos.map((item) => [item.id, item]));
 
   type GrupoManual = GrupoAbastMatch;
   const gruposMap = new Map<string, GrupoManual>();
@@ -1395,7 +1399,7 @@ export function conferenciaVibraPorDataDoc(
   });
 
   const alocadosIds = new Set(alocPorLeg.values());
-  const orfaos: ConferenciaVibraOrfa[] = ABASTECIMENTOS_VIBRA.filter(
+  const orfaos: ConferenciaVibraOrfa[] = abastecimentos.filter(
     (abast) => matchesMonth(abast.date.slice(0, 7), months) && !alocadosIds.has(abast.id),
   ).map((abast) => {
     const amount = abast.notaAmount;
@@ -1417,7 +1421,7 @@ export function conferenciaVibraPorDataDoc(
   });
 
   const numsComprovante = new Set(
-    ABASTECIMENTOS_VIBRA.map((item) => item.notaNumero).filter(
+    abastecimentos.map((item) => item.notaNumero).filter(
       (item): item is string => Boolean(item),
     ),
   );
@@ -1444,7 +1448,7 @@ export function conferenciaVibraPorDataDoc(
         left.date.localeCompare(right.date) || left.numero.localeCompare(right.numero),
     );
 
-  const abastsNoPeriodo = ABASTECIMENTOS_VIBRA.filter((item) =>
+  const abastsNoPeriodo = abastecimentos.filter((item) =>
     matchesMonth(item.date.slice(0, 7), months),
   );
   const comMatch = grupos.filter((item) => item.trechos.length > 0);

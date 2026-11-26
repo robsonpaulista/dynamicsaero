@@ -1,8 +1,9 @@
 "use client";
 
-import { ArrowDown, ArrowUp, ArrowUpDown, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Plus, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useId, useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { ModalNovoAbastecimento } from "@/components/conferencia/modal-novo-abastecimento";
 import { AcoesRelatorio } from "@/components/relatorios/acoes-relatorio";
 import { FiltrosOperacao } from "@/components/shell/filtros-operacao";
 import {
@@ -25,6 +26,7 @@ import {
   desfazerAlocacaoNotaVibra,
   desfazerAlocacaoTrechoVibra,
   limparAlocacoesVibraTrechos,
+  removerAbastecimentoManual,
 } from "@/services/alocacoes-vibra";
 import {
   conferenciaVibraManual,
@@ -112,7 +114,12 @@ function ordenarLinhas(itens: ConferenciaVibraLinha[], ordenacao: Ordenacao): Co
         return ordem === "asc" ? a - b : b - a;
       }
       case "abast":
-        return compararTexto(left.referencia, right.referencia, ordem);
+        return (
+          compararTexto(left.abastDate ?? "", right.abastDate ?? "", ordem) ||
+          compararTexto(left.referencia ?? "", right.referencia ?? "", ordem) ||
+          compararTexto(left.date, right.date, "asc") ||
+          compararNumero(left.ordem, right.ordem, "asc")
+        );
       case "litrosAbast":
         return compararNumero(left.litrosAbast, right.litrosAbast, ordem);
       case "valor":
@@ -239,9 +246,10 @@ export function ConferenciaVibraView() {
   const { aircraftId, months, partnerId } = useOperacao();
   const [filtroSocio, setFiltroSocio] = useState<string | null>(null);
   const [filtroAbast, setFiltroAbast] = useState<FiltroAbastecimento>("todos");
-  const [ordenacao, setOrdenacao] = useState<Ordenacao>({ coluna: "data", ordem: "asc" });
+  const [ordenacao, setOrdenacao] = useState<Ordenacao>({ coluna: "abast", ordem: "asc" });
   const [selecionados, setSelecionados] = useState<Set<string>>(new Set());
   const [modalAlocar, setModalAlocar] = useState<boolean>(false);
+  const [modalNovoAbast, setModalNovoAbast] = useState<boolean>(false);
   const [avisoAlocacao, setAvisoAlocacao] = useState<string | null>(null);
   const tituloModalId = useId();
 
@@ -272,7 +280,7 @@ export function ConferenciaVibraView() {
 
   const dados = useMemo(
     () => conferenciaVibraManual(months, aircraftId),
-    [months, aircraftId, base.alocacoesVibra],
+    [months, aircraftId, base.alocacoesVibra, base.abastecimentosManuais],
   );
 
   const linhasFiltradas = useMemo(() => {
@@ -296,7 +304,7 @@ export function ConferenciaVibraView() {
       legIdsSelecionados.length > 0
         ? notasProximasVibra(months, aircraftId, legIdsSelecionados)
         : [],
-    [months, aircraftId, legIdsSelecionados, base.alocacoesVibra],
+    [months, aircraftId, legIdsSelecionados, base.alocacoesVibra, base.abastecimentosManuais],
   );
 
   const litrosSelecionados = useMemo(
@@ -423,11 +431,21 @@ export function ConferenciaVibraView() {
 
   return (
     <PageStack>
-      <div className="min-w-0">
-        <h1 className="text-[22px] font-bold tracking-tight">Vibra · abastecimentos</h1>
-        <p className="mt-0.5 text-[13px] text-tse-muted">
-          Selecione trechos na tabela e use Escolher NF no rodapé · {contexto}.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-[22px] font-bold tracking-tight">Vibra · abastecimentos</h1>
+          <p className="mt-0.5 text-[13px] text-tse-muted">
+            Selecione trechos na tabela e use Escolher NF no rodapé · {contexto}.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setModalNovoAbast(true)}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-tse-olive px-3.5 py-2 text-[13px] font-semibold text-tse-text shadow-sm transition hover:brightness-95"
+        >
+          <Plus className="size-4" />
+          Incluir abastecimento
+        </button>
       </div>
 
       <FiltrosOperacao legenda="Selecione um ou vários trechos; o painel lista as NFs próximas do período para alocar." />
@@ -589,8 +607,39 @@ export function ConferenciaVibraView() {
                     aria-label="Selecionar todos os trechos visíveis"
                   />
                 </th>
+                <CabecalhoOrdenavel
+                  coluna="abast"
+                  atual={ordenacao}
+                  onOrdenar={alternarOrdenacao}
+                >
+                  NF alocada
+                </CabecalhoOrdenavel>
+                <CabecalhoOrdenavel
+                  coluna="litrosAbast"
+                  atual={ordenacao}
+                  onOrdenar={alternarOrdenacao}
+                  className="text-right"
+                >
+                  Litros NF
+                </CabecalhoOrdenavel>
+                <CabecalhoOrdenavel
+                  coluna="valor"
+                  atual={ordenacao}
+                  onOrdenar={alternarOrdenacao}
+                  className="text-right"
+                >
+                  Valor NF
+                </CabecalhoOrdenavel>
+                <CabecalhoOrdenavel
+                  coluna="abastecido"
+                  atual={ordenacao}
+                  onOrdenar={alternarOrdenacao}
+                  className="text-center"
+                >
+                  Abastecido?
+                </CabecalhoOrdenavel>
                 <CabecalhoOrdenavel coluna="data" atual={ordenacao} onOrdenar={alternarOrdenacao}>
-                  Data
+                  Data voo
                 </CabecalhoOrdenavel>
                 <CabecalhoOrdenavel coluna="trecho" atual={ordenacao} onOrdenar={alternarOrdenacao}>
                   Trecho
@@ -618,38 +667,6 @@ export function ConferenciaVibraView() {
                   className="text-center"
                 >
                   Sócio
-                </CabecalhoOrdenavel>
-                <CabecalhoOrdenavel
-                  coluna="abastecido"
-                  atual={ordenacao}
-                  onOrdenar={alternarOrdenacao}
-                  className="text-center"
-                >
-                  Abastecido?
-                </CabecalhoOrdenavel>
-                <CabecalhoOrdenavel
-                  coluna="abast"
-                  atual={ordenacao}
-                  onOrdenar={alternarOrdenacao}
-                  className="text-center"
-                >
-                  NF alocada
-                </CabecalhoOrdenavel>
-                <CabecalhoOrdenavel
-                  coluna="litrosAbast"
-                  atual={ordenacao}
-                  onOrdenar={alternarOrdenacao}
-                  className="text-right"
-                >
-                  Litros NF
-                </CabecalhoOrdenavel>
-                <CabecalhoOrdenavel
-                  coluna="valor"
-                  atual={ordenacao}
-                  onOrdenar={alternarOrdenacao}
-                  className="text-right"
-                >
-                  Valor NF
                 </CabecalhoOrdenavel>
                 <CabecalhoOrdenavel coluna="status" atual={ordenacao} onOrdenar={alternarOrdenacao}>
                   Checagem
@@ -683,44 +700,7 @@ export function ConferenciaVibraView() {
                         </button>
                       </div>
                     </td>
-                    <td className={`${tdClass} whitespace-nowrap tabular-nums`}>
-                      {formatDate(linha.date)}
-                    </td>
-                    <td className={`${tdClass} min-w-[220px]`}>
-                      <Link
-                        href={`/itinerarios/${linha.itineraryId}`}
-                        className="font-semibold text-tse-text hover:underline"
-                      >
-                        {linha.route}
-                      </Link>
-                    </td>
-                    <td className={`${tdClass} text-right tabular-nums`}>
-                      {linha.blockHours > 0 ? formatHours(linha.blockHours) : "—"}
-                    </td>
-                    <td className={`${tdClass} text-center tabular-nums text-tse-muted`}>
-                      {linha.litrosCalc > 0 ? formatLitros(linha.litrosCalc) : "—"}
-                    </td>
-                    <td className={`${tdClass} text-center`}>
-                      {linha.rateioParticipacao ? (
-                        <PilulaSocio title="Traslado · rateio entre todos os sócios">
-                          {rotuloSocio(linha)}
-                        </PilulaSocio>
-                      ) : (
-                        <PilulaSocio partnerId={linha.partnerId}>{rotuloSocio(linha)}</PilulaSocio>
-                      )}
-                    </td>
-                    <td className={`${tdClass} text-center`}>
-                      {linha.abastecimentoId != null ? (
-                        <span className="inline-flex rounded-md bg-[#ECFDF3] px-2 py-0.5 text-[11px] font-bold text-[#15803D]">
-                          Sim
-                        </span>
-                      ) : (
-                        <span className="inline-flex rounded-md bg-[#F7F8F9] px-2 py-0.5 text-[11px] font-bold text-tse-muted">
-                          Não
-                        </span>
-                      )}
-                    </td>
-                    <td className={`${tdClass} text-center`}>
+                    <td className={tdClass}>
                       {linha.referencia ? (
                         <>
                           {linha.anexoUrl ? (
@@ -771,6 +751,43 @@ export function ConferenciaVibraView() {
                     >
                       {linha.amount != null ? formatBRL(linha.amount) : "—"}
                     </td>
+                    <td className={`${tdClass} text-center`}>
+                      {linha.abastecimentoId != null ? (
+                        <span className="inline-flex rounded-md bg-[#ECFDF3] px-2 py-0.5 text-[11px] font-bold text-[#15803D]">
+                          Sim
+                        </span>
+                      ) : (
+                        <span className="inline-flex rounded-md bg-[#F7F8F9] px-2 py-0.5 text-[11px] font-bold text-tse-muted">
+                          Não
+                        </span>
+                      )}
+                    </td>
+                    <td className={`${tdClass} whitespace-nowrap tabular-nums`}>
+                      {formatDate(linha.date)}
+                    </td>
+                    <td className={`${tdClass} min-w-[220px]`}>
+                      <Link
+                        href={`/itinerarios/${linha.itineraryId}`}
+                        className="font-semibold text-tse-text hover:underline"
+                      >
+                        {linha.route}
+                      </Link>
+                    </td>
+                    <td className={`${tdClass} text-right tabular-nums`}>
+                      {linha.blockHours > 0 ? formatHours(linha.blockHours) : "—"}
+                    </td>
+                    <td className={`${tdClass} text-center tabular-nums text-tse-muted`}>
+                      {linha.litrosCalc > 0 ? formatLitros(linha.litrosCalc) : "—"}
+                    </td>
+                    <td className={`${tdClass} text-center`}>
+                      {linha.rateioParticipacao ? (
+                        <PilulaSocio title="Traslado · rateio entre todos os sócios">
+                          {rotuloSocio(linha)}
+                        </PilulaSocio>
+                      ) : (
+                        <PilulaSocio partnerId={linha.partnerId}>{rotuloSocio(linha)}</PilulaSocio>
+                      )}
+                    </td>
                     <td className={tdClass} title={hintChecagem(linha)}>
                       {checagemResumo ? (
                         <span className="text-[12px] tabular-nums text-tse-muted">
@@ -786,18 +803,17 @@ export function ConferenciaVibraView() {
             </tbody>
             <tfoot>
               <tr className="border-t-2 border-tse-border bg-tse-bg">
-                <td className={`${tdClass} font-bold`} colSpan={7}>
+                <td className={`${tdClass} font-bold`} colSpan={2}>
                   Total · {linhas.length} trecho(s)
                   {socioFiltro ? ` · ${socioFiltro}` : ""}
                 </td>
-                <td className={tdClass} />
                 <td className={`${tdClass} text-right font-bold tabular-nums`}>
                   {formatLitros(dados.totalLitros)}
                 </td>
                 <td className={`${tdClass} text-right font-bold tabular-nums`}>
                   {formatBRL(dados.totalValor)}
                 </td>
-                <td className={tdClass} />
+                <td className={tdClass} colSpan={7} />
               </tr>
             </tfoot>
           </table>
@@ -806,36 +822,100 @@ export function ConferenciaVibraView() {
 
       {dados.orfaos.length > 0 ? (
         <section className="rounded-2xl border border-[#F5E6D3] bg-[#FFFBF5] p-4 sm:p-5">
-          <p className="text-[11px] font-bold tracking-wide text-[#8B5E3C] uppercase">
-            Comprovantes sem trecho alocado
-          </p>
-          <ul className="mt-3 space-y-2 text-[13px]">
-            {dados.orfaos.map((item) => (
-              <li key={item.key} className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                <span className="font-semibold tabular-nums">{formatDate(item.date)}</span>
-                <span>
-                  {item.icao}
-                  {item.cidade ? ` · ${item.cidade}` : ""}
-                </span>
-                <span className="tabular-nums">{formatLitros(item.litros)}</span>
-                <span className="tabular-nums font-semibold">
-                  {item.amount != null ? formatBRL(item.amount) : "—"}
-                </span>
-                {item.anexoUrl ? (
-                  <a
-                    href={item.anexoUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="font-semibold text-tse-olive hover:underline"
-                  >
-                    Ref. {item.referencia}
-                  </a>
-                ) : (
-                  <span>Ref. {item.referencia}</span>
-                )}
-              </li>
-            ))}
-          </ul>
+          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+            <p className="text-[11px] font-bold tracking-wide text-[#8B5E3C] uppercase">
+              Comprovantes sem trecho alocado ({dados.orfaos.length})
+            </p>
+            <p className="text-[12px] text-[#8B5E3C]/80">
+              Selecione trechos na tabela acima e clique em Escolher NF para vincular.
+            </p>
+          </div>
+          <TableWrap>
+            <table className={tableClass}>
+              <thead className={theadClass}>
+                <tr>
+                  <th className={thClass}>Data</th>
+                  <th className={thClass}>Local</th>
+                  <th className={thClass}>Ref. / Comprovante</th>
+                  <th className={`${thClass} text-right`}>Litros</th>
+                  <th className={`${thClass} text-right`}>Valor</th>
+                  <th className={`${thClass} text-right`}>R$/L</th>
+                  <th className={`${thClass} text-right`}>Ação</th>
+                </tr>
+              </thead>
+              <tbody>
+                {dados.orfaos.map((item) => {
+                  const ehManual = item.abastecimentoId.startsWith("abast-manual-");
+                  return (
+                    <tr key={item.key} className={trClass}>
+                      <td className={`${tdClass} whitespace-nowrap font-semibold tabular-nums`}>
+                        {formatDate(item.date)}
+                      </td>
+                      <td className={tdClass}>
+                        <span className="font-semibold">{item.icao}</span>
+                        {item.cidade ? (
+                          <span className="text-tse-muted"> · {item.cidade}</span>
+                        ) : null}
+                      </td>
+                      <td className={tdClass}>
+                        {item.anexoUrl ? (
+                          <a
+                            href={item.anexoUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="font-semibold text-tse-olive hover:underline"
+                          >
+                            Ref. {item.referencia}
+                          </a>
+                        ) : (
+                          <span className="font-semibold">Ref. {item.referencia}</span>
+                        )}
+                      </td>
+                      <td className={`${tdClass} text-right tabular-nums`}>
+                        {formatLitros(item.litros)}
+                      </td>
+                      <td className={`${tdClass} text-right font-semibold tabular-nums`}>
+                        {item.amount != null ? formatBRL(item.amount) : "—"}
+                      </td>
+                      <td className={`${tdClass} text-right tabular-nums text-tse-muted`}>
+                        {formatPrecoLitro(item.precoLitro)}
+                      </td>
+                      <td className={`${tdClass} text-right`}>
+                        {ehManual ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              removerAbastecimentoManual(item.abastecimentoId);
+                              setAvisoAlocacao(`Abastecimento Ref. ${item.referencia} removido.`);
+                            }}
+                            className="text-[12px] font-semibold text-[#B91C1C] hover:underline"
+                          >
+                            Remover
+                          </button>
+                        ) : (
+                          <span className="text-[12px] text-tse-muted">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+              <tfoot>
+                <tr className="border-t-2 border-tse-border bg-tse-bg">
+                  <td className={`${tdClass} font-bold`} colSpan={3}>
+                    Total · {dados.orfaos.length} comprovante(s)
+                  </td>
+                  <td className={`${tdClass} text-right font-bold tabular-nums`}>
+                    {formatLitros(dados.orfaos.reduce((soma, item) => soma + item.litros, 0))}
+                  </td>
+                  <td className={`${tdClass} text-right font-bold tabular-nums`}>
+                    {formatBRL(dados.orfaos.reduce((soma, item) => soma + (item.amount ?? 0), 0))}
+                  </td>
+                  <td className={tdClass} colSpan={2} />
+                </tr>
+              </tfoot>
+            </table>
+          </TableWrap>
         </section>
       ) : null}
 
@@ -905,6 +985,18 @@ export function ConferenciaVibraView() {
             setModalAlocar(false);
           }}
           onAlocar={alocarNota}
+        />
+      ) : null}
+      {modalNovoAbast ? (
+        <ModalNovoAbastecimento
+          aerodromosExtras={base.aerodromos}
+          socios={base.partners}
+          linhasPeriodo={dados.linhas}
+          onFechar={() => setModalNovoAbast(false)}
+          onSalvo={(mensagem) => {
+            setModalNovoAbast(false);
+            setAvisoAlocacao(mensagem);
+          }}
         />
       ) : null}
     </PageStack>

@@ -349,6 +349,22 @@ export type AlocacaoVibra = {
   abastecimentoId: string;
 };
 
+/** Abastecimento incluído manualmente na conferência Vibra. */
+export type AbastecimentoManual = {
+  id: string;
+  referencia: string;
+  date: string;
+  icao: string;
+  cidade: string | null;
+  litros: number;
+  notaAmount: number | null;
+  notaNumero: string | null;
+  partnerId?: string | null;
+  observacao?: string | null;
+  arquivo?: string | null;
+  anexoUrl?: string | null;
+};
+
 export type Kpis = {
   horasVoadas: number;
   horasPrevistas: number;

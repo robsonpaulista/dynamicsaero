@@ -731,7 +731,8 @@ function blocoVibra(linha: ConferenciaVibraLinha, colunas: ColunaPdf[], doc: JsP
     ? COR.bg
     : hexRgb(fundoCalendarioSocio(linha.partnerId));
   const abastecido = linha.abastecimentoId != null;
-  const larguraTrecho = (colunas[1]?.largura ?? 60) - 3;
+  const idxTrecho = colunas.findIndex((col) => col.titulo === "Trecho");
+  const larguraTrecho = (colunas[idxTrecho >= 0 ? idxTrecho : 5]?.largura ?? 60) - 3;
   const trechoLinhas = quebrar(doc, linha.route, larguraTrecho, 3).map((texto, index) => ({
     texto,
     bold: index === 0,
@@ -739,45 +740,6 @@ function blocoVibra(linha: ConferenciaVibraLinha, colunas: ColunaPdf[], doc: JsP
   }));
 
   return [
-    { linhas: [{ texto: formatDate(linha.date), bold: true }] },
-    { linhas: trechoLinhas.length > 0 ? trechoLinhas : [{ texto: "-", bold: true }] },
-    {
-      linhas: [
-        {
-          texto: linha.blockHours > 0 ? formatHours(linha.blockHours) : "-",
-        },
-      ],
-    },
-    {
-      linhas: [
-        {
-          texto: linha.litrosCalc > 0 ? formatLitros(linha.litrosCalc) : "-",
-          cor: COR.muted,
-        },
-      ],
-    },
-    {
-      linhas: [
-        {
-          texto: socioTexto,
-          bold: true,
-          cor: socioCor,
-          fundo: socioFundo,
-          pill: true,
-        },
-      ],
-    },
-    {
-      linhas: [
-        {
-          texto: abastecido ? "Sim" : "Nao",
-          bold: true,
-          cor: abastecido ? [21, 128, 61] : COR.muted,
-          fundo: abastecido ? [236, 253, 243] : COR.bg,
-          pill: true,
-        },
-      ],
-    },
     {
       linhas: linha.referencia
         ? [
@@ -811,6 +773,45 @@ function blocoVibra(linha: ConferenciaVibraLinha, colunas: ColunaPdf[], doc: JsP
             ]
           : [{ texto: "-", cor: COR.muted }],
     },
+    {
+      linhas: [
+        {
+          texto: abastecido ? "Sim" : "Nao",
+          bold: true,
+          cor: abastecido ? [21, 128, 61] : COR.muted,
+          fundo: abastecido ? [236, 253, 243] : COR.bg,
+          pill: true,
+        },
+      ],
+    },
+    { linhas: [{ texto: formatDate(linha.date), bold: true }] },
+    { linhas: trechoLinhas.length > 0 ? trechoLinhas : [{ texto: "-", bold: true }] },
+    {
+      linhas: [
+        {
+          texto: linha.blockHours > 0 ? formatHours(linha.blockHours) : "-",
+        },
+      ],
+    },
+    {
+      linhas: [
+        {
+          texto: linha.litrosCalc > 0 ? formatLitros(linha.litrosCalc) : "-",
+          cor: COR.muted,
+        },
+      ],
+    },
+    {
+      linhas: [
+        {
+          texto: socioTexto,
+          bold: true,
+          cor: socioCor,
+          fundo: socioFundo,
+          pill: true,
+        },
+      ],
+    },
   ];
 }
 
@@ -830,15 +831,15 @@ export async function baixarPdfConferenciaVibra(params: {
   const subtitulo = `${monthsLabel(months)} · ${escopo(aircraftId)} · posição em ${formatDate(HOJE)}`;
 
   const colunas: ColunaPdf[] = [
-    { titulo: "Data", largura: util * 0.07 },
-    { titulo: "Trecho", largura: util * 0.2 },
-    { titulo: "Tempo de Voo", largura: util * 0.09, align: "right" },
-    { titulo: "Consumo Previsto (LT)", largura: util * 0.11, align: "center" },
-    { titulo: "Socio", largura: util * 0.09, align: "center" },
-    { titulo: "Abastecido?", largura: util * 0.09, align: "center" },
-    { titulo: "NF alocada", largura: util * 0.13, align: "center" },
+    { titulo: "NF alocada", largura: util * 0.14 },
     { titulo: "Litros NF", largura: util * 0.1, align: "right" },
     { titulo: "Valor NF", largura: util * 0.12, align: "right" },
+    { titulo: "Abastecido?", largura: util * 0.09, align: "center" },
+    { titulo: "Data voo", largura: util * 0.08 },
+    { titulo: "Trecho", largura: util * 0.2 },
+    { titulo: "Tempo de Voo", largura: util * 0.09, align: "right" },
+    { titulo: "Consumo Previsto (LT)", largura: util * 0.1, align: "center" },
+    { titulo: "Socio", largura: util * 0.08, align: "center" },
   ];
 
   cabecalhoPagina(doc, null, margem);
@@ -857,7 +858,7 @@ export async function baixarPdfConferenciaVibra(params: {
   doc.setFont("helvetica", "bold");
   doc.setFontSize(8);
   doc.setTextColor(...COR.muted);
-  doc.text("VOO x ABASTECIMENTO", margem, y);
+  doc.text("ABASTECIMENTO x VOO", margem, y);
   y += 4;
 
   y = desenharCards(doc, y, margem, util, [
@@ -989,18 +990,18 @@ export async function baixarPdfConferenciaVibra(params: {
             },
           ],
         },
-        { linhas: [{ texto: "" }] },
-        { linhas: [{ texto: "" }] },
-        { linhas: [{ texto: "" }] },
-        { linhas: [{ texto: "" }] },
-        { linhas: [{ texto: "" }] },
-        { linhas: [{ texto: "" }] },
         {
           linhas: [{ texto: formatLitros(litrosNf), bold: true }],
         },
         {
           linhas: [{ texto: formatBRL(valorNf), bold: true }],
         },
+        { linhas: [{ texto: "" }] },
+        { linhas: [{ texto: "" }] },
+        { linhas: [{ texto: "" }] },
+        { linhas: [{ texto: "" }] },
+        { linhas: [{ texto: "" }] },
+        { linhas: [{ texto: "" }] },
       ],
       alturaLinha,
       [244, 244, 242],

@@ -1,10 +1,138 @@
-import { ABASTECIMENTOS_VIBRA } from "@/data/caso-real";
-import { getBase, updateBase } from "@/services/dados";
+import { ABASTECIMENTOS_VIBRA, type AbastecimentoVibra } from "@/data/caso-real";
+import { cidadeDoIcao } from "@/data/aerodromos";
+import { getBase, novoId, updateBase } from "@/services/dados";
 import { litrosConsumidosTrecho, matchesAircraft } from "@/services/operacao";
+import type { AbastecimentoManual } from "@/types/operacao";
 
 export type ResultadoAlocacaoVibra =
   | { ok: true }
   | { ok: false; motivo: string };
+
+/** Todos os abastecimentos Vibra: importados dos PDFs + incluídos manualmente. */
+export function listarAbastecimentosVibra(): AbastecimentoVibra[] {
+  const manuais: AbastecimentoVibra[] = (getBase().abastecimentosManuais ?? []).map((item) => ({
+    id: item.id,
+    referencia: item.referencia,
+    numeroEntrega: null,
+    date: item.date,
+    icao: item.icao,
+    cidade: item.cidade,
+    destinoIcao: null,
+    litros: item.litros,
+    densidade: null,
+    arquivo: item.arquivo ?? "",
+    anexoUrl: item.anexoUrl ?? "",
+    notaNumero: item.notaNumero,
+    notaDate: item.date,
+    notaAmount: item.notaAmount,
+    notaAtribuicao: null,
+  }));
+  return [...ABASTECIMENTOS_VIBRA, ...manuais].sort(
+    (left, right) =>
+      left.date.localeCompare(right.date) || left.referencia.localeCompare(right.referencia),
+  );
+}
+
+export type NovoAbastecimentoInput = {
+  date: string;
+  icao: string;
+  cidade?: string | null;
+  referencia?: string | null;
+  notaNumero?: string | null;
+  litros: number;
+  notaAmount: number | null;
+  partnerId?: string | null;
+  observacao?: string | null;
+  arquivo?: string | null;
+  anexoUrl?: string | null;
+  legIds?: string[];
+};
+
+export type ResultadoInclusaoAbastecimento =
+  | { ok: true; abastecimento: AbastecimentoManual }
+  | { ok: false; motivo: string };
+
+/** Inclui um abastecimento manual e, se informado, já aloca aos trechos escolhidos. */
+export function incluirAbastecimentoManual(
+  input: NovoAbastecimentoInput,
+): ResultadoInclusaoAbastecimento {
+  const date = input.date.trim();
+  const icao = input.icao.trim().toUpperCase();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    return { ok: false, motivo: "Informe uma data válida." };
+  }
+  if (!/^[A-Z0-9]{4}$/.test(icao)) {
+    return { ok: false, motivo: "Informe um código ICAO válido com 4 caracteres (ex.: SBTE)." };
+  }
+  if (!(input.litros > 0)) {
+    return { ok: false, motivo: "Informe a quantidade de litros maior que zero." };
+  }
+  if (input.notaAmount != null && input.notaAmount < 0) {
+    return { ok: false, motivo: "O valor da nota não pode ser negativo." };
+  }
+
+  const id = novoId("abast-manual");
+  const notaNumero = input.notaNumero?.trim() || null;
+  const referencia =
+    input.referencia?.trim() ||
+    notaNumero ||
+    `M-${date.replace(/-/g, "").slice(2)}`;
+  const cidade =
+    input.cidade?.trim() ||
+    cidadeDoIcao(icao, "", getBase().aerodromos) ||
+    null;
+
+  const novo: AbastecimentoManual = {
+    id,
+    referencia,
+    date,
+    icao,
+    cidade,
+    litros: Math.round(input.litros * 100) / 100,
+    notaAmount:
+      input.notaAmount != null && Number.isFinite(input.notaAmount)
+        ? Math.round(input.notaAmount * 100) / 100
+        : null,
+    notaNumero,
+    partnerId: input.partnerId?.trim() || null,
+    observacao: input.observacao?.trim() || null,
+    arquivo: input.arquivo?.trim() || null,
+    anexoUrl: input.anexoUrl?.trim() || null,
+  };
+
+  const legIds = [...new Set((input.legIds ?? []).filter(Boolean))];
+
+  updateBase((base) => {
+    const ocupados = new Set(legIds);
+    const alocacoesRestantes = (base.alocacoesVibra ?? []).filter(
+      (item) => !ocupados.has(item.legId),
+    );
+    return {
+      ...base,
+      abastecimentosManuais: [...(base.abastecimentosManuais ?? []), novo],
+      alocacoesVibra:
+        legIds.length > 0
+          ? [...alocacoesRestantes, ...legIds.map((legId) => ({ legId, abastecimentoId: id }))]
+          : base.alocacoesVibra ?? [],
+    };
+  });
+
+  return { ok: true, abastecimento: novo };
+}
+
+/** Remove um abastecimento incluído manualmente e suas alocações. */
+export function removerAbastecimentoManual(abastecimentoId: string): void {
+  if (!abastecimentoId) return;
+  updateBase((base) => ({
+    ...base,
+    abastecimentosManuais: (base.abastecimentosManuais ?? []).filter(
+      (item) => item.id !== abastecimentoId,
+    ),
+    alocacoesVibra: (base.alocacoesVibra ?? []).filter(
+      (item) => item.abastecimentoId !== abastecimentoId,
+    ),
+  }));
+}
 
 type TrechoOrigem = {
   legId: string;
@@ -50,7 +178,7 @@ export function validarOrigemAbastecimentoVibra(
   if (idsNovos.length === 0) {
     return { ok: false, motivo: "Nenhum trecho selecionado." };
   }
-  const abast = ABASTECIMENTOS_VIBRA.find((item) => item.id === abastecimentoId);
+  const abast = listarAbastecimentosVibra().find((item) => item.id === abastecimentoId);
   if (!abast) {
     return { ok: false, motivo: "Comprovante Vibra não encontrado." };
   }
