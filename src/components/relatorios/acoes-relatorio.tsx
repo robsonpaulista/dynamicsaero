@@ -48,7 +48,7 @@ export function AcoesRelatorio({
   return (
     <section className="overflow-hidden rounded-2xl border border-[#FFF8E0] bg-white shadow-sm">
       <div className="bg-[#FFF8E0] px-4 py-3 sm:px-5">
-        <h2 className="text-[15px] font-bold text-[#3D3D3C]">{titulo}</h2>
+        <h2 className="text-[15px] font-bold text-[#101820]">{titulo}</h2>
         <p className="mt-1 text-[13px] text-tse-muted">{texto}</p>
       </div>
       <div className="flex flex-wrap gap-2 p-4 sm:px-5">

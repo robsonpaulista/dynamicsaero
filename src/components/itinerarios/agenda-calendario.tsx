@@ -7,7 +7,7 @@ import { EmptyState, StatusBadge } from "@/components/ui/tse";
 import { useOperacao } from "@/context/operacao-context";
 import { useDados } from "@/hooks/use-dados";
 import { cn, formatBRL, formatHours, formatPercent } from "@/lib/format";
-import { corDoSocio, fundoCalendarioSocio, PURPOSE_LABEL } from "@/lib/labels";
+import { corDoSocio, PURPOSE_LABEL } from "@/lib/labels";
 import { criarId, excluirFaixaEscala, salvarFaixaEscala } from "@/services/acoes";
 import {
   escalasIn,
@@ -114,151 +114,281 @@ export function AgendaCalendario({
     setDiaSelecionado(null);
   }
 
+  const [anoRef, mesNumRef] = mesAtivo.split("-");
+  const mesNomeApenas = mesLabel.replace(/\s*\d{4}$/, "").trim() || mesLabel;
+  const hojeIso = new Date().toISOString().slice(0, 10);
+  const voosPreview = diaAtivo ? voosDoDia : voosMes.slice(0, 4);
+
   return (
     <>
-      <section className="rounded-2xl border border-[#EEF0F3] bg-white p-2.5 shadow-sm sm:p-4">
-        <div className="flex items-center justify-between gap-2 px-0.5">
-          <button
-            type="button"
-            onClick={() => irMes(-1)}
-            className="inline-flex size-8 items-center justify-center rounded-full text-tse-muted hover:bg-tse-bg"
-            aria-label="Mês anterior"
-          >
-            <ChevronLeft className="size-4" aria-hidden />
-          </button>
-          <div className="min-w-0 text-center">
-            <p className="text-[10px] font-bold tracking-wide text-tse-muted uppercase">
-              Agenda de voos
-            </p>
-            <h2 className="text-[16px] font-bold tracking-tight sm:text-[18px]">{mesLabel}</h2>
-          </div>
-          <button
-            type="button"
-            onClick={() => irMes(1)}
-            className="inline-flex size-8 items-center justify-center rounded-full text-tse-muted hover:bg-tse-bg"
-            aria-label="Próximo mês"
-          >
-            <ChevronRight className="size-4" aria-hidden />
-          </button>
-        </div>
-
-        <div className="mt-1.5 grid grid-cols-7 gap-0.5 text-center text-[10px] font-semibold text-tse-muted sm:mt-2 sm:gap-1 sm:text-[11px]">
-          {DIAS_SEMANA.map((dia) => (
-            <div key={dia} className="py-0.5">
-              {dia}
+      <section className="overflow-hidden rounded-[28px] shadow-[0_18px_40px_rgba(24,24,23,0.16)] sm:rounded-3xl">
+        {/* Camada superior: Hero gradiente Midnight → Deep Blue com brilho Champagne */}
+        <div className="relative overflow-hidden bg-gradient-to-br from-[#101820] via-[#1B2B39] to-[#233746] px-4 pt-5 pb-7 text-white sm:px-6 sm:pt-6 sm:pb-8">
+          <span
+            className="pointer-events-none absolute -top-12 -right-12 size-48 rounded-full bg-[#C4A77D]/25 blur-2xl"
+            aria-hidden
+          />
+          <span
+            className="pointer-events-none absolute -bottom-10 -left-10 size-36 rounded-full bg-white/5 blur-xl"
+            aria-hidden
+          />
+          <div className="relative z-10 flex items-start justify-between gap-3">
+            <div>
+              <p className="text-[12px] font-semibold tracking-[0.14em] text-[#C4A77D]">
+                {anoRef || mesNumRef}
+              </p>
+              <h2 className="mt-0.5 text-[28px] leading-tight font-light tracking-tight text-white sm:text-[32px]">
+                {mesNomeApenas}
+              </h2>
             </div>
-          ))}
-        </div>
-
-        <div className="grid grid-cols-7 gap-0.5 sm:gap-1">
-          {grade.map((celula) => {
-            if (celula.foraDoMes) {
-              return <div key={`vazio-${celula.iso}`} className="min-h-[44px] sm:min-h-[56px]" />;
-            }
-            const selecionado = celula.iso === diaAtivo;
-            const temPosse = Boolean(celula.partnerId);
-            const temVoo = celula.voos.length > 0;
-            const voosOutro = celula.partnerId
-              ? celula.voos.filter((trip) => trip.requestedBy !== celula.partnerId)
-              : celula.voos;
-            const marcadorOutro = voosOutro[0]?.requestedBy ?? null;
-            return (
+            <div className="flex items-center gap-1.5 pt-1">
               <button
-                key={celula.iso}
                 type="button"
-                onClick={() => setDiaSelecionado(celula.iso)}
-                className={cn(
-                  "relative flex min-h-[44px] flex-col rounded-lg px-1 py-1 text-left transition sm:min-h-[56px] sm:rounded-xl sm:px-1.5 sm:py-1.5",
-                  !temPosse && "bg-[#F7F7F5]",
-                  selecionado && "ring-2 ring-[#F5C400] ring-offset-1",
-                )}
-                style={
-                  temPosse && celula.partnerId
-                    ? { background: fundoCalendarioSocio(celula.partnerId) }
-                    : undefined
-                }
+                onClick={() => irMes(-1)}
+                className="inline-flex size-9 items-center justify-center rounded-full border border-white/15 bg-white/10 text-white/90 shadow-[0_4px_12px_rgba(0,0,0,0.22)] transition hover:bg-white/20 active:scale-95"
+                aria-label="Mês anterior"
               >
-                <span className="flex items-start justify-between gap-0.5">
-                  <span className="text-[11px] font-bold tabular-nums sm:text-[12px]">
-                    {celula.dia}
-                  </span>
-                  {marcadorOutro ? (
-                    <span
-                      className="mt-0.5 size-1.5 shrink-0 rounded-full sm:size-2"
-                      style={{ background: corDoSocio(marcadorOutro) }}
-                      title={`Voo de ${partnerShort(marcadorOutro)}`}
-                    />
-                  ) : temVoo ? (
-                    <span className="mt-0.5 size-1.5 shrink-0 rounded-full bg-[#F5C400]/40 sm:size-2" />
-                  ) : null}
-                </span>
-                {temPosse && celula.partnerId ? (
-                  <span className="mt-auto truncate text-[9px] font-semibold leading-tight sm:text-[10px]">
-                    {partnerShort(celula.partnerId)}
-                  </span>
-                ) : (
-                  <span className="mt-auto text-[9px] text-tse-muted sm:text-[10px]">—</span>
-                )}
+                <ChevronLeft className="size-4" aria-hidden />
               </button>
-            );
-          })}
-        </div>
-
-        {faixas.length > 0 ? (
-          <div className="mt-2.5 space-y-1 sm:mt-3">
-            <div className="flex h-1.5 overflow-hidden rounded-full bg-tse-bg sm:h-2">
-              {faixas.map((faixa) => (
-                <span
-                  key={`${faixa.partnerId}-${faixa.inicio}`}
-                  title={`${String(faixa.inicio).padStart(2, "0")}–${String(faixa.fim).padStart(2, "0")} ${partnerShort(faixa.partnerId)}`}
-                  style={{
-                    width: `${(faixa.dias / Math.max(diasNoMes, 1)) * 100}%`,
-                    background: corDoSocio(faixa.partnerId),
-                  }}
-                />
-              ))}
-            </div>
-            <div className="hidden flex-wrap gap-x-4 gap-y-1 text-[12px] text-tse-muted sm:flex">
-              {faixas.map((faixa) => (
-                <span
-                  key={`legenda-${faixa.partnerId}-${faixa.inicio}`}
-                  className="inline-flex items-center gap-1.5"
+              <button
+                type="button"
+                onClick={() => irMes(1)}
+                className="inline-flex size-9 items-center justify-center rounded-full border border-white/15 bg-white/10 text-white/90 shadow-[0_4px_12px_rgba(0,0,0,0.22)] transition hover:bg-white/20 active:scale-95"
+                aria-label="Próximo mês"
+              >
+                <ChevronRight className="size-4" aria-hidden />
+              </button>
+              {aeronaveEscala ? (
+                <button
+                  type="button"
+                  onClick={() => setEditandoEscala((atual) => !atual)}
+                  title={editandoEscala ? "Fechar escala" : "Editar escala"}
+                  aria-label={editandoEscala ? "Fechar escala" : "Editar escala"}
+                  className={cn(
+                    "inline-flex size-9 items-center justify-center rounded-full transition active:scale-95",
+                    editandoEscala
+                      ? "bg-gradient-to-br from-[#DEC5A0] via-[#C4A77D] to-[#A88B61] text-[#101820] shadow-[0_6px_16px_rgba(196,167,125,0.45)]"
+                      : "border border-[#C4A77D]/30 bg-white/10 text-[#C4A77D] shadow-[0_4px_12px_rgba(0,0,0,0.22)] hover:bg-white/20",
+                  )}
                 >
-                  <span
-                    className="size-2 rounded-sm"
-                    style={{ background: corDoSocio(faixa.partnerId) }}
-                  />
-                  {String(faixa.inicio).padStart(2, "0")}–{String(faixa.fim).padStart(2, "0")}{" "}
-                  {partnerShort(faixa.partnerId)}
-                </span>
-              ))}
+                  <Pencil className="size-4" aria-hidden />
+                </button>
+              ) : null}
             </div>
           </div>
-        ) : null}
 
-        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-          <p className="text-[11px] text-tse-muted">
-            Cor = posse na escala. Ponto = voo{partnerId ? "" : " (pode ser de outro sócio)"}.
-          </p>
-          {aeronaveEscala ? (
-            <button
-              type="button"
-              onClick={() => setEditandoEscala((atual) => !atual)}
-              className="inline-flex items-center gap-1 text-[12px] font-bold text-[#F5C400]"
-            >
-              <Pencil className="size-3.5" aria-hidden />
-              {editandoEscala ? "Fechar escala" : "Editar escala"}
-            </button>
+          <div className="relative z-10 mt-5 grid grid-cols-7 text-center text-[10px] font-bold tracking-[0.12em] text-white/55 uppercase sm:text-[11px]">
+            {DIAS_SEMANA.map((dia) => (
+              <div key={dia} className="py-1">
+                {dia}
+              </div>
+            ))}
+          </div>
+
+          <div className="relative z-10 mt-1 grid grid-cols-7 gap-y-1.5 sm:gap-y-2">
+            {grade.map((celula) => {
+              if (celula.foraDoMes) {
+                return <div key={`vazio-${celula.iso}`} className="h-11 sm:h-12" />;
+              }
+              const selecionado = celula.iso === diaAtivo;
+              const ehHoje = celula.iso === hojeIso;
+              const temPosse = Boolean(celula.partnerId);
+              const temVoo = celula.voos.length > 0;
+              const voosOutro = celula.partnerId
+                ? celula.voos.filter((trip) => trip.requestedBy !== celula.partnerId)
+                : celula.voos;
+              const marcadorCor = voosOutro[0]?.requestedBy
+                ? corDoSocio(voosOutro[0].requestedBy)
+                : temVoo
+                  ? "#C4A77D"
+                  : null;
+              return (
+                <div key={celula.iso} className="flex flex-col items-center justify-center">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDiaSelecionado((atual) => (atual === celula.iso ? null : celula.iso))
+                    }
+                    className={cn(
+                      "relative flex size-10 flex-col items-center justify-center rounded-full transition-all duration-200 active:scale-90 sm:size-11",
+                      selecionado
+                        ? "scale-105 bg-gradient-to-br from-[#DEC5A0] via-[#C4A77D] to-[#A88B61] text-[#101820] shadow-[0_8px_18px_rgba(196,167,125,0.5),inset_0_2px_3px_rgba(255,255,255,0.55)]"
+                        : ehHoje
+                          ? "bg-gradient-to-br from-white to-[#EEF1F5] text-[#101820] shadow-[0_8px_18px_rgba(0,0,0,0.34),inset_0_2px_3px_rgba(255,255,255,0.95)]"
+                          : "text-white/90 hover:bg-white/10",
+                    )}
+                    style={
+                      !selecionado && !ehHoje && temPosse && celula.partnerId
+                        ? {
+                            boxShadow: `inset 0 0 0 1.5px ${corDoSocio(celula.partnerId)}99`,
+                            background: `${corDoSocio(celula.partnerId)}22`,
+                          }
+                        : undefined
+                    }
+                    title={
+                      temPosse && celula.partnerId
+                        ? `Dia ${celula.dia} · ${partnerShort(celula.partnerId)}`
+                        : `Dia ${celula.dia}`
+                    }
+                  >
+                    <span
+                      className={cn(
+                        "text-[13px] leading-none tabular-nums sm:text-[14px]",
+                        selecionado || ehHoje ? "font-extrabold" : "font-medium",
+                      )}
+                    >
+                      {celula.dia}
+                    </span>
+                    {marcadorCor ? (
+                      <span
+                        className="mt-1 size-1.5 rounded-full"
+                        style={{
+                          background: selecionado ? "#101820" : marcadorCor,
+                        }}
+                      />
+                    ) : (
+                      <span className="mt-1 size-1.5" />
+                    )}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Camada inferior: Sheet branco arredondado subindo sobre o hero */}
+        <div className="relative -mt-4 rounded-t-[26px] bg-white px-4 pt-3 pb-4 sm:px-6 sm:pb-5">
+          <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-[#E2E5EA]" aria-hidden />
+
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[12px] font-bold text-[#101820]">
+              {diaAtivo
+                ? `Dia ${diaAtivo.slice(8, 10)}/${diaAtivo.slice(5, 7)}${
+                    posseDia ? ` · posse ${partnerShort(posseDia)}` : ""
+                  }`
+                : voosMes.length > 0
+                  ? `Voos em ${mesNomeApenas}`
+                  : `Sem voos em ${mesNomeApenas}`}
+            </p>
+            {diaAtivo ? (
+              <button
+                type="button"
+                onClick={() => setDiaSelecionado(null)}
+                className="text-[11px] font-bold text-[#8A6E45] hover:underline"
+              >
+                Ver mês
+              </button>
+            ) : (
+              <span className="rounded-full bg-tse-soft px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-[#8A6E45] uppercase">
+                {voosMes.length} voo(s)
+              </span>
+            )}
+          </div>
+
+          {/* Linha do tempo compacta estilo app nativo */}
+          {voosPreview.length > 0 ? (
+            <ul className="mt-2.5 divide-y divide-[#F1F2F5]">
+              {voosPreview.map((trip) => {
+                const primeiraData = trip.legs[0]?.date ?? "";
+                const horasDoVoo = tripHours(trip);
+                const horas = horasDoVoo.voadas + horasDoVoo.previstas;
+                return (
+                  <li key={trip.id}>
+                    <Link
+                      href={`/itinerarios/${trip.id}`}
+                      className="flex items-center gap-3 py-2.5 transition hover:opacity-80"
+                    >
+                      <span className="w-12 shrink-0 text-[11px] font-semibold tabular-nums text-tse-muted">
+                        {primeiraData ? `${primeiraData.slice(8, 10)}/${primeiraData.slice(5, 7)}` : "—"}
+                        {horas > 0 ? (
+                          <span className="block text-[10px] font-normal">
+                            {formatHours(horas)}
+                          </span>
+                        ) : null}
+                      </span>
+                      <span
+                        className="size-2 shrink-0 rounded-full"
+                        style={{ background: corDoSocio(trip.requestedBy) }}
+                        aria-hidden
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[13px] font-bold text-[#101820]">
+                          {itineraryRoute(trip)}
+                        </span>
+                        <span className="block truncate text-[11px] text-tse-muted">
+                          {partnerShort(trip.requestedBy)} · {PURPOSE_LABEL[trip.purpose]}
+                        </span>
+                      </span>
+                      <Seta className="size-4 shrink-0 text-[#C4C8D0]" aria-hidden />
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="mt-2.5 rounded-2xl bg-[#F7F8FA] px-3.5 py-3 text-[12px] text-tse-muted">
+              {diaAtivo
+                ? "Nenhum voo marcado neste dia. Toque em outro dia para consultar."
+                : "Toque em um dia no calendário para ver posse na escala ou voos."}
+            </p>
+          )}
+
+          {faixas.length > 0 ? (
+            <div className="mt-3 space-y-1.5 border-t border-[#F1F2F5] pt-3">
+              <div className="flex h-2 overflow-hidden rounded-full bg-[#F1F2F5]">
+                {faixas.map((faixa) => (
+                  <span
+                    key={`${faixa.partnerId}-${faixa.inicio}`}
+                    title={`${String(faixa.inicio).padStart(2, "0")}–${String(faixa.fim).padStart(2, "0")} ${partnerShort(faixa.partnerId)}`}
+                    style={{
+                      width: `${(faixa.dias / Math.max(diasNoMes, 1)) * 100}%`,
+                      background: corDoSocio(faixa.partnerId),
+                    }}
+                  />
+                ))}
+              </div>
+              <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-tse-muted">
+                {faixas.map((faixa) => (
+                  <span
+                    key={`legenda-${faixa.partnerId}-${faixa.inicio}`}
+                    className="inline-flex items-center gap-1.5"
+                  >
+                    <span
+                      className="size-2 rounded-full"
+                      style={{ background: corDoSocio(faixa.partnerId) }}
+                    />
+                    {String(faixa.inicio).padStart(2, "0")}–{String(faixa.fim).padStart(2, "0")}{" "}
+                    {partnerShort(faixa.partnerId)}
+                  </span>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#F1F2F5] pt-2.5">
+            <p className="text-[11px] text-tse-muted">
+              Anel = escala · Ponto = voo{partnerId ? "" : " · Toque no dia"}.
+            </p>
+            {aeronaveEscala ? (
+              <button
+                type="button"
+                onClick={() => setEditandoEscala((atual) => !atual)}
+                className="inline-flex items-center gap-1 rounded-full bg-tse-soft px-3 py-1 text-[11px] font-bold text-[#8A6E45]"
+              >
+                <Pencil className="size-3" aria-hidden />
+                {editandoEscala ? "Fechar escala" : "Editar escala"}
+              </button>
+            ) : null}
+          </div>
+
+          {editandoEscala && aeronaveEscala ? (
+            <EditorEscala
+              month={mesAtivo}
+              aircraftId={aeronaveEscala}
+              faixas={escalasIn(mesAtivo, aeronaveEscala)}
+            />
           ) : null}
         </div>
-
-        {editandoEscala && aeronaveEscala ? (
-          <EditorEscala
-            month={mesAtivo}
-            aircraftId={aeronaveEscala}
-            faixas={escalasIn(mesAtivo, aeronaveEscala)}
-          />
-        ) : null}
       </section>
 
       {resumo.length > 0 ? (
@@ -451,7 +581,7 @@ function EditorEscala({
 
   return (
     <div className="mt-3 rounded-xl border border-[#FFF8E0] bg-[#F7F5FB] p-3">
-      <p className="text-[12px] font-bold text-[#F5C400]">
+      <p className="text-[12px] font-bold text-[#8A6E45]">
         Escala · {craft?.registration ?? aircraftId} · {month}
       </p>
       <p className="mt-0.5 text-[11px] text-tse-muted">

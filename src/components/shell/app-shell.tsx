@@ -3,7 +3,16 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { LogOut, Menu, X } from "lucide-react";
+import {
+  ClipboardCheck,
+  LayoutDashboard,
+  LayoutGrid,
+  LogOut,
+  Menu,
+  Receipt,
+  Route,
+  X,
+} from "lucide-react";
 import type { SessaoUsuario } from "@/types/usuario";
 import { PAPEL_USUARIO } from "@/types/usuario";
 import { OperacaoProvider } from "@/context/operacao-context";
@@ -111,6 +120,109 @@ function Viewer({ sessao, compact = false }: { sessao: SessaoUsuario; compact?: 
   );
 }
 
+const MOBILE_TABS = [
+  { href: "/painel", label: "Painel", icon: LayoutDashboard },
+  { href: "/itinerarios", label: "Voos", icon: Route },
+  { href: "/conferencia", label: "Abast.", icon: ClipboardCheck },
+  { href: "/despesas", label: "Despesas", icon: Receipt },
+] as const;
+
+function MobileBottomNav({
+  pathname,
+  onOpenMenu,
+  menuOpen,
+}: {
+  pathname: string;
+  onOpenMenu: () => void;
+  menuOpen: boolean;
+}) {
+  const emAbaPrincipal = MOBILE_TABS.some(
+    (tab) => pathname === tab.href || pathname.startsWith(`${tab.href}/`),
+  );
+
+  return (
+    <nav
+      aria-label="Navegação rápida"
+      className="fixed inset-x-0 bottom-0 z-40 rounded-t-[24px] border-t border-white/10 bg-[#101820]/96 px-2 pt-2 pb-[calc(env(safe-area-inset-bottom)+0.5rem)] shadow-[0_-10px_30px_rgba(16,24,32,0.32)] backdrop-blur-xl lg:hidden"
+    >
+      <ul className="mx-auto grid max-w-md grid-cols-5 items-center gap-1">
+        {MOBILE_TABS.map((tab) => {
+          const Icon = tab.icon;
+          const active = pathname === tab.href || pathname.startsWith(`${tab.href}/`);
+          return (
+            <li key={tab.href}>
+              <Link
+                href={tab.href}
+                prefetch={false}
+                aria-current={active ? "page" : undefined}
+                className={cn(
+                  "flex flex-col items-center justify-center gap-1 rounded-2xl py-1 transition",
+                  active ? "text-[#C4A77D]" : "text-white/60 hover:text-white/90",
+                )}
+              >
+                <span
+                  className={cn(
+                    "flex h-8 w-11 items-center justify-center rounded-full transition-all duration-200",
+                    active
+                      ? "bg-[#C4A77D]/18 text-[#C4A77D] shadow-[0_0_16px_rgba(196,167,125,0.28)]"
+                      : "bg-transparent",
+                  )}
+                >
+                  <Icon className="size-[19px]" strokeWidth={active ? 2.2 : 1.75} aria-hidden />
+                </span>
+                <span
+                  className={cn(
+                    "text-[10px] leading-none tracking-tight",
+                    active ? "font-bold text-[#C4A77D]" : "font-medium",
+                  )}
+                >
+                  {tab.label}
+                </span>
+              </Link>
+            </li>
+          );
+        })}
+        <li>
+          <button
+            type="button"
+            onClick={onOpenMenu}
+            aria-expanded={menuOpen}
+            className={cn(
+              "flex w-full flex-col items-center justify-center gap-1 rounded-2xl py-1 transition",
+              menuOpen || !emAbaPrincipal
+                ? "text-[#C4A77D]"
+                : "text-white/60 hover:text-white/90",
+            )}
+          >
+            <span
+              className={cn(
+                "flex h-8 w-11 items-center justify-center rounded-full transition-all duration-200",
+                menuOpen || !emAbaPrincipal
+                  ? "bg-[#C4A77D]/18 text-[#C4A77D] shadow-[0_0_16px_rgba(196,167,125,0.28)]"
+                  : "bg-transparent",
+              )}
+            >
+              <LayoutGrid
+                className="size-[19px]"
+                strokeWidth={menuOpen || !emAbaPrincipal ? 2.2 : 1.75}
+                aria-hidden
+              />
+            </span>
+            <span
+              className={cn(
+                "text-[10px] leading-none tracking-tight",
+                menuOpen || !emAbaPrincipal ? "font-bold text-[#C4A77D]" : "font-medium",
+              )}
+            >
+              Mais
+            </span>
+          </button>
+        </li>
+      </ul>
+    </nav>
+  );
+}
+
 function ShellFrame({ children, sessao }: { children: React.ReactNode; sessao: SessaoUsuario }) {
   const pathname = usePathname();
   const [openPath, setOpenPath] = useState<string | null>(null);
@@ -137,7 +249,7 @@ function ShellFrame({ children, sessao }: { children: React.ReactNode; sessao: S
           aria-label={recolhida ? "Expandir menu" : "Recolher menu"}
           title={recolhida ? "Expandir menu" : "Recolher menu"}
           className={cn(
-            "flex h-16 w-full shrink-0 items-center border-b border-tse-yellow bg-tse-text text-white hover:bg-[#3D3D3C]",
+            "flex h-16 w-full shrink-0 items-center border-b border-tse-yellow bg-tse-text text-white hover:bg-[#233746]",
             recolhida ? "justify-center px-0" : "px-4",
           )}
         >
@@ -160,26 +272,26 @@ function ShellFrame({ children, sessao }: { children: React.ReactNode; sessao: S
         <div className="fixed inset-0 z-50 lg:hidden">
           <button
             type="button"
-            className="absolute inset-0 bg-black/30"
+            className="absolute inset-0 bg-black/35 backdrop-blur-[1px]"
             aria-label="Fechar menu"
             onClick={closeMenu}
           />
-          <aside className="relative flex h-full w-72 flex-col bg-white shadow-xl">
-            <div className="flex h-16 items-center justify-between border-b border-tse-yellow bg-tse-text px-4">
+          <aside className="relative flex h-full w-[82vw] max-w-xs flex-col overflow-y-auto rounded-r-3xl bg-white shadow-2xl">
+            <div className="flex h-16 shrink-0 items-center justify-between border-b border-tse-yellow bg-tse-text px-5">
               <Wordmark />
               <button
                 type="button"
-                className="flex size-8 items-center justify-center rounded-md text-white hover:bg-white/20"
+                className="flex size-9 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20"
                 onClick={closeMenu}
                 aria-label="Fechar menu"
               >
                 <X className="size-4" />
               </button>
             </div>
-            <p className="px-4 pt-4 text-[10px] font-bold tracking-[0.16em] text-tse-muted uppercase">
+            <p className="px-5 pt-4 text-[10px] font-bold tracking-[0.16em] text-tse-muted uppercase">
               Operação
             </p>
-            <p className="px-4 pb-1 text-[13px] font-semibold">{OPERACAO.name}</p>
+            <p className="px-5 pb-1 text-[13px] font-semibold">{OPERACAO.name}</p>
             <NavLinks onNavigate={closeMenu} />
             <Viewer sessao={sessao} />
             <RodapeCadastro />
@@ -187,35 +299,64 @@ function ShellFrame({ children, sessao }: { children: React.ReactNode; sessao: S
         </div>
       ) : null}
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="relative flex min-w-0 flex-1 flex-col bg-[#F5F6F8] lg:bg-tse-bg">
+        {/* Header Mobile unificado: transparente sobre o hero no Painel; faixa Midnight compacta nas demais telas */}
+        <header
+          className={cn(
+            "z-30 flex items-center justify-between gap-3 px-4 pt-4 pb-3 text-white lg:hidden",
+            pathname === "/painel"
+              ? "pointer-events-none absolute inset-x-0 top-0"
+              : "shrink-0 bg-[#101820] border-b border-white/10",
+          )}
+        >
+          <Link href="/painel" className="pointer-events-auto flex min-w-0 items-center gap-2.5">
+              <Wordmark />
+            {pathname !== "/painel" ? (
+              <span className="truncate border-l border-white/15 pl-2.5 text-[13px] font-semibold text-white/80">
+                {title}
+              </span>
+            ) : null}
+          </Link>
+          <div className="pointer-events-auto flex shrink-0 items-center gap-2">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-full border border-white/20 bg-white/12 text-[12px] font-bold text-white backdrop-blur-md">
+              {iniciaisDe(sessao.nome)}
+            </span>
+            <button
+              type="button"
+              className="flex size-9 shrink-0 items-center justify-center rounded-full border border-white/20 bg-white/12 text-white backdrop-blur-md transition hover:bg-white/20 active:scale-95"
+              onClick={() => setOpenPath(pathname)}
+              aria-label="Abrir menu"
+            >
+              <Menu className="size-4" />
+            </button>
+          </div>
+        </header>
+
+        {/* Header Desktop (preserva barra carvão Evolux) */}
         <header
           id="cockpit-topbar"
-          className="flex h-16 shrink-0 items-center gap-3 border-b border-tse-yellow bg-tse-text px-3 sm:px-5"
+          className="hidden h-16 shrink-0 items-center gap-3 border-b border-tse-yellow bg-tse-text px-5 lg:flex"
         >
-          <button
-            type="button"
-            className="flex size-8 items-center justify-center rounded-md text-white hover:bg-white/20 lg:hidden"
-            onClick={() => setOpenPath(pathname)}
-            aria-label="Abrir menu"
-          >
-            <Menu className="size-5" />
-          </button>
-          <Link href="/painel" className="lg:hidden" aria-label="Dynamics Aero">
-            <Wordmark />
-          </Link>
-          <span className="hidden h-4 w-px bg-white/40 sm:block" aria-hidden />
-          <h1 className="truncate font-display text-[13px] tracking-[0.08em] text-white uppercase sm:text-[15px]">
+          <h1 className="truncate font-display text-[15px] tracking-[0.08em] text-white uppercase">
             {title}
           </h1>
           <div className="ml-auto flex items-center gap-2 text-white">
-            <span className="hidden text-[13px] font-semibold sm:inline">{sessao.nome}</span>
+            <span className="text-[13px] font-semibold">{sessao.nome}</span>
             <span className="flex size-8 items-center justify-center rounded-full bg-white text-[12px] font-bold text-[#333333]">
               {iniciaisDe(sessao.nome)}
             </span>
           </div>
         </header>
+
         <AvisoBanco />
-        <main className="min-h-0 flex-1 overflow-y-auto">{children}</main>
+        <main className="relative z-10 min-h-0 flex-1 overflow-y-auto bg-[#F5F6F8] pb-24 lg:bg-tse-bg lg:pb-0">
+          {children}
+        </main>
+        <MobileBottomNav
+          pathname={pathname}
+          onOpenMenu={() => setOpenPath(pathname)}
+          menuOpen={mobileOpen}
+        />
       </div>
     </div>
   );

@@ -1,56 +1,56 @@
 @import "tailwindcss";
 
 /*
-  Paleta Dynamics Aero — alinhada ao padrão Evolux (amarelo ouro + carvão + cinzas).
-  Sócios no calendário mantêm diferenciação em ouro / verde / ardósia.
+  Paleta Dynamics Aero — Midnight (#101820), Deep Blue (#233746), Champagne (#C4A77D),
+  Ice White (#F5F6F8), Pure White (#FFFFFF) e Emerald (#279B78).
 */
 :root {
-  --agenda-humberto: #c9a227;
-  --agenda-humberto-soft: #fff4d6;
-  --agenda-ruan: #5b8a5e;
-  --agenda-ruan-soft: #e4f0e3;
-  --agenda-jadyel: #5c6670;
-  --agenda-jadyel-soft: #eef0f2;
+  --agenda-humberto: #c4a77d;
+  --agenda-humberto-soft: #f7f1e7;
+  --agenda-ruan: #279b78;
+  --agenda-ruan-soft: #e6f6f1;
+  --agenda-jadyel: #233746;
+  --agenda-jadyel-soft: #eaf0f5;
 
-  --pos-faturado: var(--agenda-ruan);
-  --pos-faturado-soft: var(--agenda-ruan-soft);
-  --pos-previsto: var(--agenda-jadyel);
-  --pos-previsto-soft: var(--agenda-jadyel-soft);
-  --pos-provisionado: var(--agenda-humberto);
-  --pos-provisionado-soft: var(--agenda-humberto-soft);
+  --pos-faturado: #279b78;
+  --pos-faturado-soft: #e6f6f1;
+  --pos-previsto: #233746;
+  --pos-previsto-soft: #eaf0f5;
+  --pos-provisionado: #c4a77d;
+  --pos-provisionado-soft: #f7f1e7;
 
-  --tse-yellow: #f5c400;
-  --tse-yellow-strong: #ffd24a;
-  --tse-soft: #fff8e0;
-  --tse-gold: #d4a017;
-  --tse-olive: #f5c400;
-  --tse-bg: #f7f7f5;
-  --tse-text: #4a4a49;
-  --tse-muted: #707070;
+  --tse-yellow: #c4a77d;
+  --tse-yellow-strong: #d4ba93;
+  --tse-soft: #f7f1e7;
+  --tse-gold: #a88b61;
+  --tse-olive: #c4a77d;
+  --tse-bg: #f5f6f8;
+  --tse-text: #101820;
+  --tse-muted: #5e6b78;
   color-scheme: light;
-  accent-color: #f5c400;
+  accent-color: #c4a77d;
 }
 
 @theme inline {
-  --color-tse-yellow: #f5c400;
-  --color-tse-yellow-strong: #ffd24a;
-  --color-tse-soft: #fff8e0;
-  --color-tse-gold: #d4a017;
-  --color-tse-olive: #f5c400;
-  --color-tse-green: #5b8a5e;
-  --color-tse-bg: #f7f7f5;
+  --color-tse-yellow: #c4a77d;
+  --color-tse-yellow-strong: #d4ba93;
+  --color-tse-soft: #f7f1e7;
+  --color-tse-gold: #a88b61;
+  --color-tse-olive: #c4a77d;
+  --color-tse-green: #279b78;
+  --color-tse-bg: #f5f6f8;
   --color-tse-bar: #ffffff;
-  --color-tse-text: #4a4a49;
-  --color-tse-muted: #707070;
-  --color-tse-line: #ebebeb;
-  --color-tse-border: #e6e6e6;
-  --color-tse-top-line: #f5c400;
-  --color-pos-faturado: #5b8a5e;
-  --color-pos-faturado-soft: #e4f0e3;
-  --color-pos-previsto: #5c6670;
-  --color-pos-previsto-soft: #eef0f2;
-  --color-pos-provisionado: #c9a227;
-  --color-pos-provisionado-soft: #fff4d6;
+  --color-tse-text: #101820;
+  --color-tse-muted: #5e6b78;
+  --color-tse-line: #e6e9ee;
+  --color-tse-border: #dde2e9;
+  --color-tse-top-line: #c4a77d;
+  --color-pos-faturado: #279b78;
+  --color-pos-faturado-soft: #e6f6f1;
+  --color-pos-previsto: #233746;
+  --color-pos-previsto-soft: #eaf0f5;
+  --color-pos-provisionado: #c4a77d;
+  --color-pos-provisionado-soft: #f7f1e7;
   --font-sans: var(--font-source), "Source Sans 3", sans-serif;
   --font-display: var(--font-michroma), sans-serif;
 }
@@ -61,11 +61,11 @@ body {
 }
 
 ::selection {
-  background: #fff8e0;
+  background: #f7f1e7;
 }
 
 :focus-visible {
-  outline: 2px solid #f5c400;
+  outline: 2px solid #c4a77d;
   outline-offset: 2px;
 }
 
@@ -202,6 +202,26 @@ body {
   background-color: #3d3d3c !important;
   background-image: none !important;
   box-shadow: 0 0 0 1000px #3d3d3c inset !important;
+  filter: none;
+  transition: background-color 99999s ease-in-out 0s;
+}
+
+.aero-campo-claro {
+  background-color: #f4f5f7;
+  color: #2f2f2e;
+  caret-color: #2f2f2e;
+}
+
+.aero-campo-claro:-webkit-autofill,
+.aero-campo-claro:-webkit-autofill:hover,
+.aero-campo-claro:-webkit-autofill:focus,
+.aero-campo-claro:-webkit-autofill:active {
+  -webkit-text-fill-color: #2f2f2e !important;
+  caret-color: #2f2f2e;
+  border-color: #e4e6eb !important;
+  background-color: #f4f5f7 !important;
+  background-image: none !important;
+  box-shadow: 0 0 0 1000px #f4f5f7 inset !important;
   filter: none;
   transition: background-color 99999s ease-in-out 0s;
 }

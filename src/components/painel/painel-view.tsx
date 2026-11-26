@@ -1,43 +1,129 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
-  BadgeCheck,
+  ArrowDown,
+  ArrowRight,
+  ArrowUp,
+  Calendar,
   ChevronRight,
-  Clock3,
-  type LucideIcon,
+  Layers,
+  Megaphone,
+  Plane,
+  User,
+  Users,
+  Wallet,
+  Wrench,
 } from "lucide-react";
-import { AgendaCalendario } from "@/components/itinerarios/agenda-calendario";
 import { AcoesRelatorio } from "@/components/relatorios/acoes-relatorio";
 import { FiltrosOperacao } from "@/components/shell/filtros-operacao";
-import { PageStack, StatusBadge } from "@/components/ui/tse";
+import { PageStack } from "@/components/ui/tse";
 import { useOperacao } from "@/context/operacao-context";
 import { useDados } from "@/hooks/use-dados";
-import { cn, formatHours, formatMil, formatPercent } from "@/lib/format";
-import { corDoSocio } from "@/lib/labels";
 import {
-  consumoMedioGph,
-  expensesIn,
-  GALAO_EM_LITROS,
+  cn,
+  formatBRL,
+  formatDateShort,
+  formatHours,
+  formatPercent,
+} from "@/lib/format";
+import {
   getAircraft,
   getAlertas,
-  getItinerary,
   getRateio,
   HOJE,
+  itinerariesIn,
+  itineraryCities,
+  itineraryRoute,
+  itinerarySpan,
   listAircraft,
   partnerShort,
-  posicaoDespesas,
+  sortAgenda,
   type MonthFilter,
-  type PosicaoDespesas,
 } from "@/services/operacao";
 import { relatorioPainel } from "@/services/relatorios-operacao";
-import type { Aircraft, ExpenseCategory, RateioPartner } from "@/types/operacao";
+import type { Aircraft, Itinerary, RateioPartner } from "@/types/operacao";
 
+const DIAS_SEMANA_CURTOS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+
+const MESES_EXTENSO = [
+  "Janeiro",
+  "Fevereiro",
+  "Março",
+  "Abril",
+  "Maio",
+  "Junho",
+  "Julho",
+  "Agosto",
+  "Setembro",
+  "Outubro",
+  "Novembro",
+  "Dezembro",
+];
+
+function formatarCompetencia(ym: string): string {
+  const [ano, mes] = ym.split("-");
+  const idx = Number(mes) - 1;
+  if (!ano || Number.isNaN(idx) || idx < 0 || idx > 11) return ym;
+  return `${MESES_EXTENSO[idx]}/${ano}`;
+}
+
+function gerarSemana(baseIso: string): Array<{
+  iso: string;
+  diaSemana: string;
+  diaMes: string;
+}> {
+  const [ano, mes, dia] = baseIso.split("-").map(Number);
+  const dataBase = new Date(ano, (mes ?? 1) - 1, dia ?? 1);
+  // Começa na segunda-feira da semana de dataBase
+  const diaDaSemana = dataBase.getDay();
+  const deslocamentoSegunda = diaDaSemana === 0 ? -6 : 1 - diaDaSemana;
+  const segunda = new Date(dataBase);
+  segunda.setDate(dataBase.getDate() + deslocamentoSegunda);
+
+  return Array.from({ length: 7 }, (_, indice) => {
+    const atual = new Date(segunda);
+    atual.setDate(segunda.getDate() + indice);
+    const y = atual.getFullYear();
+    const m = String(atual.getMonth() + 1).padStart(2, "0");
+    const d = String(atual.getDate()).padStart(2, "0");
+    return {
+      iso: `${y}-${m}-${d}`,
+      diaSemana: DIAS_SEMANA_CURTOS[atual.getDay()] ?? "",
+      diaMes: d,
+    };
+  });
+}
+
+function horarioDoVoo(trip: Itinerary): string {
+  const primeiraPerna = trip.legs[0];
+  const ultimaPerna = trip.legs[trip.legs.length - 1];
+  if (primeiraPerna?.depart && ultimaPerna?.arrive) {
+    return `${primeiraPerna.depart} – ${ultimaPerna.arrive}`;
+  }
+  if (primeiraPerna?.depart) return primeiraPerna.depart;
+  const span = itinerarySpan(trip);
+  return span ? formatDateShort(span.first) : "Horário a definir";
+}
+
+function statusDisponibilidade(craft: Aircraft | undefined): {
+  rotulo: string;
+  positivo: boolean;
+} {
+  if (!craft || craft.status === "disponivel") {
+    return { rotulo: "Disponível", positivo: true };
+  }
+  if (craft.status === "em_voo") {
+    return { rotulo: "Em voo", positivo: false };
+  }
+  return { rotulo: "Em manutenção", positivo: false };
+}
 
 export function PainelView() {
   useDados();
-  const { aircraftId, months, partnerId, setMonths } = useOperacao();
+  const { aircraftId, months, month, partnerId, sessao, setMonths } = useOperacao();
+  const [diaSelecionado, setDiaSelecionado] = useState<string>(HOJE);
 
   // Painel sempre abre no mês atual da operação.
   useEffect(() => {
@@ -49,55 +135,500 @@ export function PainelView() {
   const eu = partnerId
     ? rateio.partners.find((item) => item.partnerId === partnerId)
     : undefined;
+  const ehAdmin = !eu;
+
+  const frota = listAircraft();
   const craft =
-    aircraftId !== "todas"
-      ? getAircraft(aircraftId)
-      : listAircraft()[0];
-  const semSocio = despesasSemIdentificacao(months, aircraftId);
-  const faltaReceberSocios = rateio.partners.reduce(
-    (soma, item) => soma + Math.max(0, item.saldo),
-    0,
+    aircraftId !== "todas" ? getAircraft(aircraftId) : frota[0];
+
+  const voosMes = useMemo(
+    () => sortAgenda(itinerariesIn(months, aircraftId)),
+    [months, aircraftId],
   );
+
+  const semana = useMemo(() => gerarSemana(HOJE), []);
+
+  const voosDoDia = useMemo(() => {
+    const filtrados = voosMes.filter((trip) => {
+      const span = itinerarySpan(trip);
+      if (!span) return false;
+      return diaSelecionado >= span.first && diaSelecionado <= span.last;
+    });
+    return filtrados;
+  }, [voosMes, diaSelecionado]);
+
+  const voosExibidos = voosDoDia.length > 0 ? voosDoDia : voosMes.slice(0, 3);
+  const mostrandoProximos = voosDoDia.length === 0 && voosMes.length > 0;
+
+  const proximoVoo = useMemo(() => {
+    const futuros = voosMes.filter((trip) => {
+      const span = itinerarySpan(trip);
+      return span ? span.last >= HOJE : false;
+    });
+    return futuros[0] ?? voosMes[0];
+  }, [voosMes]);
+
   const alertas = getAlertas(months, aircraftId);
-  const pagamentosConferir = alertas.filter((item) => item.tone === "atencao" || item.tone === "critico");
-  const posicaoOperacao = posicaoDespesas(months, aircraftId, null);
+
+  // Cálculos KPIs (Sócio vs Admin)
+  const primeiroNome = sessao.nome.trim().split(/\s+/)[0] || "Piloto";
+  const cotaSocio =
+    eu && craft
+      ? craft.ownership.find((owner) => owner.partnerId === eu.partnerId)?.share ?? 0
+      : 0;
+  const totalCotas = craft?.ownership.length ?? rateio.partners.length;
+
+  const horasMes = eu
+    ? eu.hours
+    : rateio.partners.reduce((soma, item) => soma + item.hours, 0);
+  const aportesMes = eu ? eu.pago : rateio.pago;
+  const despesasMes = eu ? eu.total : rateio.total;
+  const saldoMes = aportesMes - despesasMes;
+
+  const disp = statusDisponibilidade(craft);
+  const competenciaLabel = formatarCompetencia(month);
 
   return (
     <PageStack>
-      <FiltrosOperacao legenda="O período altera o resumo da operação e o rateio." />
+      {/* Hero Banner Executivo + 3 KPIs flutuantes */}
+      <section className="-mx-4 -mt-5 sm:mx-0 sm:mt-0">
+        <div className="relative overflow-hidden bg-[#101820] px-5 pt-20 pb-16 text-white sm:rounded-[28px] sm:px-7 sm:pt-8 sm:pb-20">
+          <img
+            src="/images/fundo-inicio.jpg"
+            alt=""
+            aria-hidden
+            className="pointer-events-none absolute inset-0 size-full object-cover object-[75%_65%] opacity-85 select-none"
+          />
+          <div
+            className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#101820]/95 via-[#101820]/75 to-[#101820]/20"
+            aria-hidden
+          />
+          <div
+            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#101820]/80 via-transparent to-[#101820]/30"
+            aria-hidden
+          />
 
-      {/* Sócio: o seletor já diz a frota — evita repetir "Toda a operação". */}
-      {!eu && craft ? (
-        <section className="flex flex-wrap items-center gap-3 rounded-2xl bg-white px-4 py-3 shadow-sm sm:px-5">
-          <div className="min-w-0 flex-1">
-            <p className="font-display text-[18px] tracking-wide">
-              {aircraftId === "todas" ? "Toda a operação" : craft.registration}
+          <div className="relative z-10 max-w-[440px]">
+            <p className="text-[13px] font-medium text-[#C4A77D]">
+              Olá, {primeiroNome}
             </p>
-            <p className="text-[13px] text-tse-muted">
-              {aircraftId === "todas"
-                ? `${listAircraft().length} aeronave(s)`
-                : `${craft.manufacturer} ${craft.model}`}
+            <h1 className="mt-1 text-[26px] leading-[1.15] font-bold tracking-tight text-white sm:text-[32px]">
+              Sua operação,
+              <br />
+              em um só lugar.
+            </h1>
+            <p className="mt-2 text-[13px] leading-5 text-white/75 sm:text-[14px]">
+              {ehAdmin
+                ? "Visão consolidada da agenda, despesas, aportes e disponibilidade da frota."
+                : "Agenda, despesas, aportes e a disponibilidade da aeronave."}
             </p>
           </div>
-          {aircraftId !== "todas" ? <StatusBadge value={craft.status} /> : null}
+        </div>
+
+        {/* 3 Cards KPI sobrepostos à base do Hero */}
+        <div className="relative z-20 -mt-10 grid grid-cols-3 gap-2.5 px-4 sm:gap-4 sm:px-5">
+          {/* Card 1: Participação (Sócio) ou Frota/Sócios (Admin) */}
+          <div className="rounded-2xl border border-[#ECEEF2] bg-white p-3 shadow-[0_8px_24px_rgba(16,24,32,0.08)] sm:p-4">
+            <div className="flex items-center gap-2">
+              <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-[#F7F1E7] text-[#8A6E45] sm:size-8">
+                {ehAdmin ? (
+                  <Users className="size-4" aria-hidden />
+                ) : (
+                  <User className="size-4" aria-hidden />
+                )}
+              </span>
+              <span className="truncate text-[11px] font-medium text-tse-muted sm:text-[12px]">
+                {ehAdmin ? "Cotistas" : "Minha participação"}
+              </span>
+            </div>
+            <p className="mt-2.5 text-[18px] font-bold tracking-tight tabular-nums text-[#101820] sm:text-[22px]">
+              {ehAdmin ? `${rateio.partners.length} sócios` : formatPercent(cotaSocio)}
+            </p>
+            <p className="mt-0.5 truncate text-[11px] text-tse-muted">
+              {ehAdmin
+                ? `${frota.length} aeronave(s)`
+                : totalCotas > 0
+                  ? `1 de ${totalCotas} cotas`
+                  : "Cota ativa"}
+            </p>
+          </div>
+
+          {/* Card 2: Horas no mês */}
+          <div className="rounded-2xl border border-[#ECEEF2] bg-white p-3 shadow-[0_8px_24px_rgba(16,24,32,0.08)] sm:p-4">
+            <div className="flex items-center gap-2">
+              <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-[#F7F1E7] text-[#8A6E45] sm:size-8">
+                <Plane className="size-4" aria-hidden />
+              </span>
+              <span className="truncate text-[11px] font-medium text-tse-muted sm:text-[12px]">
+                {ehAdmin ? "Horas (mês)" : "Minhas horas"}
+              </span>
+            </div>
+            <p className="mt-2.5 text-[18px] font-bold tracking-tight tabular-nums text-[#101820] sm:text-[22px]">
+              {formatHours(horasMes)}
+            </p>
+            <p className="mt-0.5 truncate text-[11px] font-medium text-[#279B78]">
+              {voosMes.length} voo(s) no mês
+            </p>
+          </div>
+
+          {/* Card 3: Saldo */}
+          <Link
+            href="/rateio"
+            className="group rounded-2xl border border-[#ECEEF2] bg-white p-3 shadow-[0_8px_24px_rgba(16,24,32,0.08)] transition hover:border-[#C4A77D] sm:p-4"
+          >
+            <div className="flex items-center justify-between gap-1">
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-[#F7F1E7] text-[#8A6E45] sm:size-8">
+                  <Wallet className="size-4" aria-hidden />
+                </span>
+                <span className="truncate text-[11px] font-medium text-tse-muted sm:text-[12px]">
+                  {ehAdmin ? "Saldo geral" : "Meu saldo"}
+                </span>
+              </div>
+              <ChevronRight
+                className="hidden size-4 shrink-0 text-tse-muted transition group-hover:translate-x-0.5 group-hover:text-[#101820] sm:block"
+                aria-hidden
+              />
+            </div>
+            <p
+              className={cn(
+                "mt-2.5 truncate text-[16px] font-bold tracking-tight tabular-nums sm:text-[22px]",
+                saldoMes >= 0 ? "text-[#101820]" : "text-[#B91C1C]",
+              )}
+            >
+              {formatBRL(saldoMes)}
+            </p>
+            <p className="mt-0.5 truncate text-[11px] text-tse-muted">
+              {competenciaLabel}
+            </p>
+          </Link>
+        </div>
+      </section>
+
+      {/* Filtros discretos de período / aeronave */}
+      <FiltrosOperacao legenda="O período altera o resumo da operação e o rateio." />
+
+      {/* Card Agenda Semanal */}
+      <section className="rounded-[24px] border border-[#ECEEF2] bg-white p-4 shadow-[0_4px_20px_rgba(16,24,32,0.04)] sm:p-5">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <span className="flex size-8 items-center justify-center rounded-xl bg-[#F7F1E7] text-[#8A6E45]">
+              <Calendar className="size-4" aria-hidden />
+            </span>
+            <h2 className="text-[16px] font-bold tracking-tight text-[#101820]">
+              Agenda
+            </h2>
+          </div>
+          <Link
+            href="/itinerarios"
+            className="inline-flex items-center gap-1 text-[12px] font-semibold text-[#101820] transition hover:text-[#8A6E45]"
+          >
+            Ver agenda completa
+            <ArrowRight className="size-3.5" aria-hidden />
+          </Link>
+        </div>
+
+        {/* Strip de 7 dias da semana */}
+        <div className="mt-4 grid grid-cols-7 gap-1.5 sm:gap-2">
+          {semana.map((dia) => {
+            const ativo = dia.iso === diaSelecionado;
+            const temVooNoDia = voosMes.some((trip) => {
+              const span = itinerarySpan(trip);
+              return span ? dia.iso >= span.first && dia.iso <= span.last : false;
+            });
+            return (
+              <button
+                key={dia.iso}
+                type="button"
+                onClick={() => setDiaSelecionado(dia.iso)}
+                className={cn(
+                  "flex flex-col items-center justify-center rounded-2xl py-2.5 transition active:scale-95",
+                  ativo
+                    ? "bg-[#101820] text-[#C4A77D] shadow-[0_6px_16px_rgba(16,24,32,0.22)]"
+                    : "bg-[#F5F6F8] text-[#101820] hover:bg-[#ECEEF2]",
+                )}
+              >
+                <span
+                  className={cn(
+                    "text-[11px] font-medium",
+                    ativo ? "text-white/75" : "text-tse-muted",
+                  )}
+                >
+                  {dia.diaSemana}
+                </span>
+                <span className="mt-0.5 text-[15px] font-bold tabular-nums">
+                  {dia.diaMes}
+                </span>
+                <span
+                  className={cn(
+                    "mt-1 size-1.5 rounded-full",
+                    temVooNoDia
+                      ? ativo
+                        ? "bg-[#C4A77D]"
+                        : "bg-[#279B78]"
+                      : "bg-transparent",
+                  )}
+                />
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Lista de voos do dia selecionado (ou próximos do mês) */}
+        <div className="mt-4">
+          {mostrandoProximos ? (
+            <p className="mb-2 text-[11px] font-semibold tracking-wide text-tse-muted uppercase">
+              Sem voos neste dia · Próximos voos do período
+            </p>
+          ) : null}
+
+          {voosExibidos.length === 0 ? (
+            <div className="rounded-2xl bg-[#F5F6F8] px-4 py-5 text-center text-[13px] text-tse-muted">
+              Nenhum voo agendado para este período.
+            </div>
+          ) : (
+            <ul className="divide-y divide-[#ECEEF2]">
+              {voosExibidos.map((trip) => {
+                const confirmado =
+                  trip.status === "concluido" ||
+                  trip.status === "confirmado" ||
+                  trip.status === "em_voo";
+                return (
+                  <li key={trip.id}>
+                    <Link
+                      href={`/itinerarios/${trip.id}`}
+                      className="flex items-center gap-3 py-3 transition hover:bg-[#F5F6F8]/60"
+                    >
+                      <span
+                        className={cn(
+                          "size-2.5 shrink-0 rounded-full",
+                          confirmado ? "bg-[#279B78]" : "bg-[#64748B]",
+                        )}
+                        aria-hidden
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[13px] font-bold tabular-nums text-[#101820]">
+                          {horarioDoVoo(trip)}
+                        </p>
+                        <p className="mt-0.5 truncate text-[13px] font-semibold text-[#101820]">
+                          {itineraryRoute(trip)}
+                        </p>
+                        <p className="truncate text-[12px] text-tse-muted">
+                          {itineraryCities(trip)}
+                          {trip.requestedBy
+                            ? ` · ${partnerShort(trip.requestedBy)}`
+                            : ""}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 flex-col items-end gap-1">
+                        <span
+                          className={cn(
+                            "rounded-full px-2.5 py-0.5 text-[11px] font-bold",
+                            confirmado
+                              ? "bg-[#E6F6F1] text-[#279B78]"
+                              : "bg-[#F7F1E7] text-[#8A6E45]",
+                          )}
+                        >
+                          {confirmado ? "Confirmado" : "Previsto"}
+                        </span>
+                        <span className="text-[11px] text-tse-muted">
+                          {trip.legs.length} trecho(s)
+                        </span>
+                      </div>
+                      <ChevronRight
+                        className="size-4 shrink-0 text-tse-muted"
+                        aria-hidden
+                      />
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      </section>
+
+      {/* Grade 2 colunas: Financeiro + Disponibilidade da aeronave */}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        {/* Card Financeiro */}
+        <section className="flex flex-col justify-between rounded-[24px] border border-[#ECEEF2] bg-white p-4 shadow-[0_4px_20px_rgba(16,24,32,0.04)] sm:p-5">
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <span className="flex size-8 items-center justify-center rounded-xl bg-[#F7F1E7] text-[#8A6E45]">
+                  <Layers className="size-4" aria-hidden />
+                </span>
+                <h2 className="text-[15px] font-bold tracking-tight text-[#101820]">
+                  {ehAdmin ? "Financeiro da operação" : "Financeiro do sócio"}
+                </h2>
+              </div>
+              <span className="text-[12px] font-medium text-tse-muted">
+                {competenciaLabel}
+              </span>
+            </div>
+
+            <div className="mt-4 space-y-2.5 text-[13px]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-2 text-tse-muted">
+                  <ArrowUp className="size-3.5 text-[#279B78]" aria-hidden />
+                  Aportes realizados
+                </span>
+                <span className="font-bold tabular-nums text-[#101820]">
+                  {formatBRL(aportesMes)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-2 text-tse-muted">
+                  <ArrowDown className="size-3.5 text-[#B91C1C]" aria-hidden />
+                  {ehAdmin ? "Despesas totais" : "Despesas rateadas"}
+                </span>
+                <span className="font-bold tabular-nums text-[#101820]">
+                  {formatBRL(despesasMes)}
+                </span>
+              </div>
+            </div>
+
+            <div className="mt-4 flex items-center justify-between border-t border-[#ECEEF2] pt-3.5">
+              <span className="text-[14px] font-bold text-[#101820]">
+                Saldo do mês
+              </span>
+              <span
+                className={cn(
+                  "text-[18px] font-bold tabular-nums",
+                  saldoMes >= 0 ? "text-[#279B78]" : "text-[#B91C1C]",
+                )}
+              >
+                {formatBRL(saldoMes)}
+              </span>
+            </div>
+          </div>
+
+          <Link
+            href="/rateio"
+            className="mt-5 flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-[#101820] text-[13px] font-bold text-[#C4A77D] shadow-[0_6px_16px_rgba(16,24,32,0.18)] transition hover:bg-[#233746]"
+          >
+            Ver extrato completo
+            <ArrowRight className="size-4" aria-hidden />
+          </Link>
         </section>
+
+        {/* Card Disponibilidade da aeronave */}
+        <section className="flex flex-col justify-between rounded-[24px] border border-[#ECEEF2] bg-white p-4 shadow-[0_4px_20px_rgba(16,24,32,0.04)] sm:p-5">
+          <div>
+            <div className="flex items-center gap-2.5">
+              <span className="flex size-8 items-center justify-center rounded-xl bg-[#F7F1E7] text-[#8A6E45]">
+                <Plane className="size-4" aria-hidden />
+              </span>
+              <div>
+                <h2 className="text-[15px] font-bold tracking-tight text-[#101820]">
+                  Disponibilidade da aeronave
+                </h2>
+                {craft ? (
+                  <p className="text-[11px] font-medium text-tse-muted">
+                    {craft.registration} · {craft.manufacturer} {craft.model}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+
+            <div
+              className={cn(
+                "mt-4 flex items-center gap-2.5 rounded-2xl px-4 py-3",
+                disp.positivo ? "bg-[#E6F6F1]" : "bg-[#F7F1E7]",
+              )}
+            >
+              <span
+                className={cn(
+                  "size-2.5 rounded-full",
+                  disp.positivo ? "bg-[#279B78]" : "bg-[#C4A77D]",
+                )}
+                aria-hidden
+              />
+              <span
+                className={cn(
+                  "text-[15px] font-bold",
+                  disp.positivo ? "text-[#279B78]" : "text-[#8A6E45]",
+                )}
+              >
+                {disp.rotulo}
+              </span>
+            </div>
+
+            <div className="mt-4 flex items-start gap-2.5 text-[13px]">
+              <Calendar
+                className="mt-0.5 size-4 shrink-0 text-tse-muted"
+                aria-hidden
+              />
+              <div className="min-w-0">
+                <p className="text-[12px] text-tse-muted">Próximo compromisso:</p>
+                <p className="mt-0.5 truncate font-bold text-[#101820]">
+                  {proximoVoo
+                    ? `${horarioDoVoo(proximoVoo)} (${itineraryRoute(proximoVoo)})`
+                    : "Sem compromissos futuros"}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <Link
+            href="/itinerarios"
+            className="mt-5 flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-[#F7F1E7] text-[13px] font-bold text-[#101820] transition hover:bg-[#EFE5D4]"
+          >
+            <Calendar className="size-4 text-[#8A6E45]" aria-hidden />
+            Reservar aeronave
+          </Link>
+        </section>
+      </div>
+
+      {/* Situação resumida dos sócios (apenas para Admin) */}
+      {ehAdmin && rateio.partners.length > 0 ? (
+        <ResumoSociosAdmin partners={rateio.partners} />
       ) : null}
 
-      <AgendaCalendario compacto />
+      {/* Card Alertas & Informes */}
+      <section className="rounded-[24px] border border-[#ECEEF2] bg-white p-4 shadow-[0_4px_20px_rgba(16,24,32,0.04)] sm:p-5">
+        <div className="flex items-center gap-2.5">
+          <span className="flex size-8 items-center justify-center rounded-xl bg-[#F7F1E7] text-[#8A6E45]">
+            <Megaphone className="size-4" aria-hidden />
+          </span>
+          <h2 className="text-[15px] font-bold tracking-tight text-[#101820]">
+            Alertas &amp; Informes
+          </h2>
+        </div>
 
-      {eu ? (
-        <PainelSocio eu={eu} partners={rateio.partners} craft={craft} />
-      ) : (
-        <PainelAdmin
-          posicao={posicaoOperacao}
-          despesasRateadas={rateio.total}
-          pago={rateio.pago}
-          emAberto={faltaReceberSocios}
-          partners={rateio.partners}
-          semSocio={semSocio}
-          pagamentosConferir={pagamentosConferir.length}
-        />
-      )}
+        {alertas.length === 0 ? (
+          <div className="mt-3 rounded-2xl bg-[#F5F6F8] px-4 py-3.5 text-[13px] text-tse-muted">
+            Tudo em dia com a manutenção, documentos e finanças da operação.
+          </div>
+        ) : (
+          <ul className="mt-3 space-y-2">
+            {alertas.slice(0, 4).map((alerta) => (
+              <li key={alerta.id}>
+                <Link
+                  href={alerta.href}
+                  className="flex items-center gap-3 rounded-2xl border border-[#ECEEF2] bg-[#F5F6F8]/60 px-3.5 py-3 transition hover:border-[#C4A77D] hover:bg-white"
+                >
+                  <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-[#F7F1E7] text-[#8A6E45]">
+                    <Wrench className="size-4" aria-hidden />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[13px] font-bold text-[#101820]">
+                      {alerta.title}
+                    </p>
+                    <p className="mt-0.5 truncate text-[12px] text-tse-muted">
+                      {alerta.detail}
+                    </p>
+                  </div>
+                  <ChevronRight
+                    className="size-4 shrink-0 text-tse-muted"
+                    aria-hidden
+                  />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <AcoesRelatorio
         titulo="Relatório do painel"
@@ -112,574 +643,55 @@ export function PainelView() {
   );
 }
 
-function PainelSocio({
-  eu,
-  partners,
-  craft,
-}: {
-  eu: RateioPartner;
-  partners: RateioPartner[];
-  craft: Aircraft | undefined;
-}) {
-  const ownership = craft?.ownership ?? [];
-  const gph = craft ? consumoMedioGph(craft.id) : CONSUMO_MEDIO_FALLBACK;
-  const horasTotais = partners.reduce((soma, item) => soma + item.hours, 0);
-  const linhasRateio = partners.map((item) => fatiaRateio(item, gph));
-  const totaisRateio = linhasRateio.reduce(
-    (acc, item) => ({
-      fixo: acc.fixo + item.fixo,
-      variavel: acc.variavel + item.variavel,
-      tarifas: acc.tarifas + item.tarifas,
-      litros: acc.litros + item.litros,
-      total: acc.total + item.total,
-    }),
-    { fixo: 0, variavel: 0, tarifas: 0, litros: 0, total: 0 },
-  );
-
+function ResumoSociosAdmin({ partners }: { partners: RateioPartner[] }) {
   return (
-    <>
-      <section className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm sm:p-5">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="text-[15px] font-bold tracking-tight">Horas voadas × participação</h2>
-          <Link href="/itinerarios" className="text-[12px] font-bold text-[#F5C400]">
-            Ver detalhe
-          </Link>
-        </div>
-        <ul className="mt-4 space-y-3.5">
-          {partners.map((item) => {
-            const cota = ownership.find((owner) => owner.partnerId === item.partnerId)?.share ?? 0;
-            const pctHoras = horasTotais > 0 ? (item.hours / horasTotais) * 100 : 0;
-            const souEu = item.partnerId === eu.partnerId;
-            const cor = corDoSocio(item.partnerId);
-            return (
-              <li
-                key={item.partnerId}
-                className={cn(
-                  "rounded-xl px-2 py-2 sm:px-2.5",
-                  souEu && "bg-[#F7F5FB]",
-                )}
-              >
-                <div className="flex items-center gap-3">
-                  <span
-                    className="w-20 shrink-0 truncate text-[13px] font-bold sm:w-24"
-                    style={{ color: cor }}
-                  >
-                    {partnerShort(item.partnerId)}
-                    {souEu ? " · você" : ""}
-                  </span>
-                  <div className="relative h-2.5 min-w-0 flex-1 rounded-full bg-[#EEF0F3]">
-                    <span
-                      className="absolute inset-y-0 left-0 rounded-full"
-                      style={{ width: `${Math.min(100, pctHoras)}%`, background: cor }}
-                    />
-                    {cota > 0 ? (
-                      <span
-                        className="absolute top-1/2 h-4 w-px -translate-y-1/2 bg-[#334155]/55"
-                        style={{ left: `${Math.min(100, cota * 100)}%` }}
-                        title={`Cota ${formatPercent(cota)}`}
-                      />
-                    ) : null}
-                  </div>
-                  <span className="w-[4.5rem] shrink-0 text-right sm:w-24">
-                    <span className="block text-[13px] font-bold tabular-nums">
-                      {formatHours(item.hours)}
-                    </span>
-                    <span className="block text-[10px] text-tse-muted sm:text-[11px]">
-                      {formatPercent(horasTotais > 0 ? item.hours / horasTotais : 0)} das horas
-                      {cota > 0 ? ` · cota ${formatPercent(cota)}` : ""}
-                    </span>
-                  </span>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-        <p className="mt-3 text-[11px] text-tse-muted">
-          A linha vertical marca a participação societária. Barra acima da linha indica uso acima da
-          cota.
-        </p>
-      </section>
-
-      <section className="rounded-2xl border border-[#EEF0F3] bg-white p-4 shadow-sm sm:p-5">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="text-[15px] font-bold tracking-tight">Rateio de custos</h2>
-          <Link href="/despesas" className="text-[12px] font-bold text-[#F5C400]">
-            Ver detalhe
-          </Link>
-        </div>
-
-        {/* Mobile: cards — sem scroll horizontal. */}
-        <ul className="mt-3 space-y-2 sm:hidden">
-          {linhasRateio.map((item) => {
-            const souEu = item.partnerId === eu.partnerId;
-            return (
-              <li
-                key={item.partnerId}
-                className={cn(
-                  "rounded-xl border border-[#EEF0F3] px-3 py-2.5",
-                  souEu && "border-[#FFF8E0] bg-[#F7F5FB]",
-                )}
-              >
-                <p className="flex items-center gap-2 text-[13px] font-bold">
-                  <span
-                    className="size-2.5 shrink-0 rounded-full"
-                    style={{ background: corDoSocio(item.partnerId) }}
-                  />
-                  {partnerShort(item.partnerId)}
-                  {souEu ? (
-                    <span className="text-[10px] font-semibold text-tse-muted">você</span>
-                  ) : null}
-                </p>
-                <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[12px]">
-                  <div className="flex justify-between gap-2">
-                    <dt className="text-tse-muted">Fixo (R$)</dt>
-                    <dd className="font-semibold tabular-nums">{formatNumero(item.fixo)}</dd>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <dt className="text-tse-muted">Variável (R$)</dt>
-                    <dd className="font-semibold tabular-nums">{formatNumero(item.variavel)}</dd>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <dt className="text-tse-muted">Tarifas (R$)</dt>
-                    <dd className="font-semibold tabular-nums">{formatNumero(item.tarifas)}</dd>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <dt className="text-tse-muted">Litros</dt>
-                    <dd className="font-semibold tabular-nums">
-                      {item.litros > 0 ? formatInteiro(item.litros) : "—"}
-                    </dd>
-                  </div>
-                  <div className="col-span-2 flex justify-between gap-2 border-t border-[#EEEEEE] pt-1.5">
-                    <dt className="font-semibold text-tse-muted">Total (R$)</dt>
-                    <dd className="font-bold tabular-nums">{formatNumero(item.total)}</dd>
-                  </div>
-                </dl>
-              </li>
-            );
-          })}
-          <li className="rounded-xl bg-[#F2F2F2] px-3 py-2.5">
-            <p className="text-[13px] font-bold">Total</p>
-            <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[12px]">
-              <div className="flex justify-between gap-2">
-                <dt className="text-tse-muted">Fixo (R$)</dt>
-                <dd className="font-bold tabular-nums">{formatNumero(totaisRateio.fixo)}</dd>
-              </div>
-              <div className="flex justify-between gap-2">
-                <dt className="text-tse-muted">Variável (R$)</dt>
-                <dd className="font-bold tabular-nums">{formatNumero(totaisRateio.variavel)}</dd>
-              </div>
-              <div className="flex justify-between gap-2">
-                <dt className="text-tse-muted">Tarifas (R$)</dt>
-                <dd className="font-bold tabular-nums">{formatNumero(totaisRateio.tarifas)}</dd>
-              </div>
-              <div className="flex justify-between gap-2">
-                <dt className="text-tse-muted">Litros</dt>
-                <dd className="font-bold tabular-nums">
-                  {totaisRateio.litros > 0 ? formatInteiro(totaisRateio.litros) : "—"}
-                </dd>
-              </div>
-              <div className="col-span-2 flex justify-between gap-2 border-t border-[#E5E0D8] pt-1.5">
-                <dt className="font-semibold text-tse-muted">Total (R$)</dt>
-                <dd className="font-bold tabular-nums">{formatNumero(totaisRateio.total)}</dd>
-              </div>
-            </dl>
-          </li>
-        </ul>
-
-        {/* Desktop: tabela compacta, R$ só no header. */}
-        <div className="mt-3 hidden sm:block">
-          <table className="w-full table-fixed border-collapse text-left text-[12px] lg:text-[13px]">
-            <thead>
-              <tr className="text-[10px] font-bold tracking-wide text-tse-muted uppercase lg:text-[11px]">
-                <th className="w-[22%] pb-2 font-bold">Sócio</th>
-                <th className="w-[15%] pb-2 text-right font-bold">Fixo (R$)</th>
-                <th className="w-[18%] pb-2 text-right font-bold">Variável (R$)</th>
-                <th className="w-[15%] pb-2 text-right font-bold">Tarifas (R$)</th>
-                <th className="w-[12%] pb-2 text-right font-bold">Litros</th>
-                <th className="w-[18%] pb-2 text-right font-bold">Total (R$)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {linhasRateio.map((item) => {
-                const souEu = item.partnerId === eu.partnerId;
-                return (
-                  <tr
-                    key={item.partnerId}
-                    className={cn("border-t border-[#EEEEEE]", souEu && "bg-[#F7F5FB]")}
-                  >
-                    <td className="truncate py-2.5 pr-2 font-bold">
-                      <span className="inline-flex max-w-full items-center gap-1.5">
-                        <span
-                          className="size-2.5 shrink-0 rounded-full"
-                          style={{ background: corDoSocio(item.partnerId) }}
-                        />
-                        <span className="truncate">{partnerShort(item.partnerId)}</span>
-                        {souEu ? (
-                          <span className="shrink-0 text-[10px] font-semibold text-tse-muted">
-                            você
-                          </span>
-                        ) : null}
-                      </span>
-                    </td>
-                    <td className="py-2.5 text-right tabular-nums">{formatNumero(item.fixo)}</td>
-                    <td className="py-2.5 text-right tabular-nums">{formatNumero(item.variavel)}</td>
-                    <td className="py-2.5 text-right tabular-nums">{formatNumero(item.tarifas)}</td>
-                    <td className="py-2.5 text-right tabular-nums">
-                      {item.litros > 0 ? formatInteiro(item.litros) : "—"}
-                    </td>
-                    <td className="py-2.5 text-right font-bold tabular-nums">
-                      {formatNumero(item.total)}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-            <tfoot>
-              <tr className="border-t border-[#D8D8D8] text-[12px] font-bold lg:text-[13px]">
-                <td className="pt-2.5">Total</td>
-                <td className="pt-2.5 text-right tabular-nums">
-                  {formatNumero(totaisRateio.fixo)}
-                </td>
-                <td className="pt-2.5 text-right tabular-nums">
-                  {formatNumero(totaisRateio.variavel)}
-                </td>
-                <td className="pt-2.5 text-right tabular-nums">
-                  {formatNumero(totaisRateio.tarifas)}
-                </td>
-                <td className="pt-2.5 text-right tabular-nums">
-                  {totaisRateio.litros > 0 ? formatInteiro(totaisRateio.litros) : "—"}
-                </td>
-                <td className="pt-2.5 text-right tabular-nums">
-                  {formatNumero(totaisRateio.total)}
-                </td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-        <p className="mt-3 text-[11px] leading-relaxed text-tse-muted">
-          Custo fixo dividido pela participação; custo variável pelas horas voadas por cada sócio.
-          Tarifas DECEA e de aeroporto entram direto na conta de quem voou.
-        </p>
-      </section>
-    </>
-  );
-}
-
-function PainelAdmin({
-  posicao,
-  despesasRateadas,
-  pago,
-  emAberto,
-  partners,
-  semSocio,
-  pagamentosConferir,
-}: {
-  posicao: PosicaoDespesas;
-  despesasRateadas: number;
-  pago: number;
-  emAberto: number;
-  partners: RateioPartner[];
-  semSocio: number;
-  pagamentosConferir: number;
-}) {
-  const baseAportes = Math.max(despesasRateadas, pago + emAberto, 1);
-  const pctPago = Math.min(100, (pago / baseAportes) * 100);
-  const pctAberto = Math.min(100 - pctPago, (emAberto / baseAportes) * 100);
-  const pendencias = semSocio + pagamentosConferir;
-
-  return (
-    <>
-      <section className="overflow-hidden rounded-2xl border border-[#E4F0E3] bg-white shadow-sm">
-        <div className="bg-pos-faturado-soft px-4 py-3 sm:px-5">
-          <p className="text-[12px] font-bold tracking-wide text-pos-faturado uppercase">
-            Despesas do período
-          </p>
-          <p className="mt-1 text-[32px] leading-none font-bold tracking-tight text-[#3F6B4A] tabular-nums">
-            {formatMil(posicao.total)}
-          </p>
-          <BarraSituacao posicao={posicao} />
-        </div>
-        <div className="p-4 sm:p-5">
-        <dl className="grid grid-cols-1 gap-3 text-[13px] sm:grid-cols-3">
-          <SituacaoDespesa
-            icone={BadgeCheck}
-            tom="faturado"
-            rotulo="Faturado"
-            valor={posicao.realizado}
-            detalhe="Com NF / lançado"
-          />
-          <SituacaoDespesa
-            icone={Clock3}
-            tom="previsto"
-            rotulo="Previsto"
-            valor={posicao.previsto}
-            detalhe="Ainda por vir"
-          />
-          <SituacaoDespesa
-            icone={Clock3}
-            tom="provisionado"
-            rotulo="Provisionado"
-            valor={posicao.provisionado}
-            detalhe="Sem fatura ainda"
-          />
-        </dl>
-
-        <div className="mt-5 border-t border-[#EEEEEE] pt-4">
-          <p className="text-[11px] font-bold tracking-wide text-tse-muted uppercase">
-            Aportes dos sócios
-          </p>
-          <div className="mt-3 flex h-2.5 overflow-hidden rounded-full bg-tse-bg">
-            <span className="bg-pos-faturado" style={{ width: `${pctPago}%` }} />
-            <span className="bg-pos-provisionado" style={{ width: `${pctAberto}%` }} />
-          </div>
-          <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-[13px]">
-            <span className="inline-flex items-center gap-2">
-              <span className="size-2 rounded-full bg-pos-faturado" />
-              Já pago {formatMil(pago)}
-            </span>
-            <span className="inline-flex items-center gap-2">
-              <span className="size-2 rounded-full bg-pos-provisionado" />
-              Em aberto {formatMil(emAberto)}
-            </span>
-          </div>
-        </div>
-        </div>
-      </section>
-
-      <section className="rounded-2xl border border-[#FFF8E0] bg-white p-5 shadow-sm">
-        <p className="text-[13px] font-semibold text-[#F5C400]">Situação dos sócios</p>
-        <ul className="mt-3 divide-y divide-[#EEEEEE]">
-          {partners.map((item) => {
-            const width = item.total > 0 ? Math.min(100, (item.pago / item.total) * 100) : 0;
-            const aPagar = Math.max(0, item.saldo);
-            return (
-              <li key={item.partnerId}>
-                <Link
-                  href="/despesas"
-                  className="flex items-center gap-3 py-3.5"
-                >
-                  <span
-                    className="flex size-10 shrink-0 items-center justify-center rounded-full text-[12px] font-bold text-white"
-                    style={{ background: corDoSocio(item.partnerId) }}
-                  >
-                    {iniciais(partnerShort(item.partnerId))}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-baseline justify-between gap-3">
-                      <span className="font-bold">{partnerShort(item.partnerId)}</span>
-                      <span className="text-[14px] font-bold">
-                        {aPagar > 1 ? `${formatMil(aPagar)} a pagar` : "Em dia"}
-                      </span>
-                    </span>
-                    <span className="mt-0.5 block text-[12px] text-tse-muted">
-                      De {formatMil(item.total)} · pago {formatMil(item.pago)}
-                    </span>
-                    <span className="mt-2 block h-1.5 overflow-hidden rounded-full bg-tse-bg">
-                      <span
-                        className="block h-full rounded-full bg-pos-faturado"
-                        style={{ width: `${width}%` }}
-                      />
-                    </span>
-                  </span>
-                  <ChevronRight className="size-4 shrink-0 text-tse-muted" aria-hidden />
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
-        <div className="mt-5">
-          <LinkAcao href="/rateio">Ver financeiro completo</LinkAcao>
-        </div>
-      </section>
-
-      <section className="rounded-2xl bg-white p-5 shadow-sm">
-        <div className="flex items-center justify-between gap-3">
-          <p className="text-[13px] font-semibold text-tse-muted">Pendências de gestão</p>
-          {pendencias > 0 ? (
-            <span className="rounded-full bg-pos-provisionado px-2 py-0.5 text-[11px] font-bold text-white">
-              {pendencias}
-            </span>
-          ) : null}
-        </div>
-        <ul className="mt-3 divide-y divide-[#EEEEEE]">
-          <Pendencia
-            href="/despesas"
-            titulo="Despesas aguardando rateio"
-            valor={semSocio}
-          />
-          <Pendencia
-            href="/rateio"
-            titulo="Pagamentos para conferir"
-            valor={pagamentosConferir}
-          />
-        </ul>
-      </section>
-    </>
-  );
-}
-
-function BarraSituacao({ posicao }: { posicao: PosicaoDespesas }) {
-  if (posicao.total <= 0) return null;
-  return (
-    <div className="mt-3 flex h-2.5 overflow-hidden rounded-full bg-tse-bg">
-      {posicao.realizado > 0 ? (
-        <span
-          className="bg-pos-faturado"
-          style={{ width: `${(posicao.realizado / posicao.total) * 100}%` }}
-          title="Faturado"
-        />
-      ) : null}
-      {posicao.previsto > 0 ? (
-        <span
-          className="bg-pos-previsto"
-          style={{ width: `${(posicao.previsto / posicao.total) * 100}%` }}
-          title="Previsto"
-        />
-      ) : null}
-      {posicao.provisionado > 0 ? (
-        <span
-          className="bg-pos-provisionado"
-          style={{ width: `${(posicao.provisionado / posicao.total) * 100}%` }}
-          title="Provisionado"
-        />
-      ) : null}
-    </div>
-  );
-}
-
-function SituacaoDespesa({
-  icone: Icone,
-  tom,
-  rotulo,
-  valor,
-  detalhe,
-}: {
-  icone: LucideIcon;
-  tom: "faturado" | "previsto" | "provisionado";
-  rotulo: string;
-  valor: number;
-  detalhe: string;
-}) {
-  const fundo =
-    tom === "faturado"
-      ? "bg-pos-faturado-soft"
-      : tom === "previsto"
-        ? "bg-pos-previsto-soft"
-        : "bg-pos-provisionado-soft";
-  const cor =
-    tom === "faturado"
-      ? "text-pos-faturado"
-      : tom === "previsto"
-        ? "text-pos-previsto"
-        : "text-pos-provisionado";
-  return (
-    <div className={cn("rounded-xl p-3", fundo)}>
-      <div className="flex items-start gap-2">
-        <Icone className={cn("mt-0.5 size-4 shrink-0", cor)} aria-hidden />
-        <div className="min-w-0">
-          <dt className="text-tse-muted">{rotulo}</dt>
-          <dd className={cn("mt-0.5 text-[18px] font-bold tracking-tight tabular-nums", cor)}>
-            {formatMil(valor)}
-          </dd>
-          <p className="mt-0.5 text-[11px] text-tse-muted">{detalhe}</p>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function LinkAcao({
-  href,
-  children,
-  icone: Icone,
-}: {
-  href: string;
-  children: string;
-  icone?: LucideIcon;
-}) {
-  return (
-    <Link
-      href={href}
-      className="inline-flex items-center gap-1.5 rounded-full bg-[#FFF8E0] px-3 py-1.5 text-[12px] font-bold text-[#F5C400]"
-    >
-      {Icone ? <Icone className="size-4 shrink-0" aria-hidden /> : null}
-      {children}
-      <ChevronRight className="size-4" aria-hidden />
-    </Link>
-  );
-}
-
-function Pendencia({
-  href,
-  titulo,
-  valor,
-}: {
-  href: string;
-  titulo: string;
-  valor: number;
-}) {
-  return (
-    <li>
-      <Link href={href} className="flex items-center justify-between gap-3 py-3">
-        <span className="text-[14px] font-semibold">{titulo}</span>
-        <span className="flex items-center gap-2">
-          <span className={cn("text-[16px] font-bold", valor > 0 ? "text-pos-provisionado" : "text-tse-muted")}>
-            {valor}
+    <section className="rounded-[24px] border border-[#ECEEF2] bg-white p-4 shadow-[0_4px_20px_rgba(16,24,32,0.04)] sm:p-5">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5">
+          <span className="flex size-8 items-center justify-center rounded-xl bg-[#F7F1E7] text-[#8A6E45]">
+            <Users className="size-4" aria-hidden />
           </span>
-          <ChevronRight className="size-4 text-tse-muted" aria-hidden />
-        </span>
-      </Link>
-    </li>
+          <h2 className="text-[15px] font-bold tracking-tight text-[#101820]">
+            Situação dos sócios
+          </h2>
+        </div>
+        <Link
+          href="/rateio"
+          className="text-[12px] font-semibold text-[#8A6E45] hover:underline"
+        >
+          Ver rateio
+        </Link>
+      </div>
+      <ul className="mt-3 divide-y divide-[#ECEEF2]">
+        {partners.map((item) => {
+          const saldo = item.pago - item.total;
+          return (
+            <li
+              key={item.partnerId}
+              className="flex items-center justify-between gap-3 py-2.5 text-[13px]"
+            >
+              <div className="min-w-0">
+                <p className="truncate font-bold text-[#101820]">
+                  {partnerShort(item.partnerId)}
+                </p>
+                <p className="text-[11px] text-tse-muted">
+                  {formatHours(item.hours)} · Aportado {formatBRL(item.pago)}
+                </p>
+              </div>
+              <span
+                className={cn(
+                  "shrink-0 rounded-full px-2.5 py-0.5 text-[12px] font-bold tabular-nums",
+                  saldo >= 0
+                    ? "bg-[#E6F6F1] text-[#279B78]"
+                    : "bg-[#FEE2E2] text-[#B91C1C]",
+                )}
+              >
+                {formatBRL(saldo)}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
-
-function iniciais(nome: string): string {
-  const partes = nome.trim().split(/\s+/).filter(Boolean);
-  return (partes[0]?.[0] ?? "•").toUpperCase();
-}
-
-function despesaSemIdentificacao(expense: ReturnType<typeof expensesIn>[number]): boolean {
-  if (expense.origem === "abastecimento") return false;
-  if (expense.partnerId) return false;
-  if (expense.itineraryId) {
-    const trip = getItinerary(expense.itineraryId);
-    if (trip?.requestedBy) return false;
-  }
-  if (expense.allocation === "participacao" && !expense.manual) return false;
-  return true;
-}
-
-function despesasSemIdentificacao(months: MonthFilter, aircraftId: string): number {
-  return expensesIn(months, aircraftId).filter(despesaSemIdentificacao).length;
-}
-
-const CONSUMO_MEDIO_FALLBACK = 74;
-
-function categoriaDoParceiro(partner: RateioPartner, category: ExpenseCategory): number {
-  return partner.byCategory.find((item) => item.category === category)?.amount ?? 0;
-}
-
-function fatiaRateio(partner: RateioPartner, gph: number) {
-  const tarifas = categoriaDoParceiro(partner, "taxas");
-  return {
-    partnerId: partner.partnerId,
-    fixo: partner.participacao,
-    variavel: Math.max(0, partner.voos - tarifas),
-    tarifas,
-    litros: partner.hours * gph * GALAO_EM_LITROS,
-    total: partner.total,
-  };
-}
-
-function formatInteiro(value: number): string {
-  return new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 0 }).format(Math.round(value));
-}
-
-function formatNumero(value: number): string {
-  if (Math.abs(value) < 0.5) return "0";
-  return new Intl.NumberFormat("pt-BR", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(value);
-}
-

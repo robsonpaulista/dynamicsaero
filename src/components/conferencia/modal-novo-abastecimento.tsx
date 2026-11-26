@@ -489,7 +489,7 @@ export function ModalNovoAbastecimento({
                         <label
                           className={`flex cursor-pointer items-center gap-2.5 rounded-lg border px-2.5 py-2 text-[12px] transition ${
                             marcado
-                              ? "border-tse-olive bg-[#FFFDF5]"
+                              ? "border-tse-olive bg-[#FBF8F3]"
                               : "border-[#E6E8EC] bg-white hover:border-[#D0D5DD]"
                           }`}
                         >

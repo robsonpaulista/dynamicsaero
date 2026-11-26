@@ -128,7 +128,7 @@ const ABAS_POSICAO: { id: FiltroPosicao; label: string }[] = [
 
 const POSICAO_TOM: Record<Posting, string> = {
   realizado: "bg-pos-faturado-soft text-[#3F6B4A]",
-  previsto: "bg-pos-previsto-soft text-[#3D3D3C]",
+  previsto: "bg-pos-previsto-soft text-[#233746]",
   provisionado: "bg-pos-provisionado-soft text-[#8B5E3C]",
 };
 
@@ -667,7 +667,7 @@ export function DespesasView() {
             <button
               type="button"
               onClick={alternarFiltroRapido}
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#FFF8E0] px-3 py-1.5 text-[12px] font-bold text-[#F5C400]"
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#F7F1E7] px-3 py-1.5 text-[12px] font-bold text-[#8A6E45]"
               aria-label="Alternar ordenação dos lançamentos"
             >
               <SlidersHorizontal className="size-3.5" aria-hidden />
@@ -719,7 +719,7 @@ export function DespesasView() {
                               <span className="truncate text-[13px] font-bold text-tse-text">
                                 {CATEGORY_LABEL[item.category]}
                               </span>
-                              <span className="shrink-0 text-[13px] font-bold tabular-nums text-[#3D3D3C]">
+                              <span className="shrink-0 text-[13px] font-bold tabular-nums text-[#233746]">
                                 {formatBRL(valorExibido(item, socioAtivo))}
                               </span>
                             </span>
@@ -737,7 +737,7 @@ export function DespesasView() {
                               </span>
                             </span>
                           </span>
-                          <ChevronRight className="size-4 shrink-0 text-[#F5C400]" aria-hidden />
+                          <ChevronRight className="size-4 shrink-0 text-[#C4A77D]" aria-hidden />
                         </button>
                       </li>
                     );

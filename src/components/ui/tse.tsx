@@ -21,7 +21,7 @@ export function PilulaSocio({
     return (
       <span
         title={title}
-        className="inline-flex items-center rounded-md bg-[#F1F5F9] px-2 py-0.5 text-[12px] font-bold text-[#334155]"
+        className="inline-flex items-center rounded-full bg-[#F1F5F9] px-2.5 py-0.5 text-[12px] font-bold text-[#334155]"
       >
         {children ?? "—"}
       </span>
@@ -30,7 +30,7 @@ export function PilulaSocio({
   return (
     <span
       title={title}
-      className="inline-flex items-center rounded-md px-2 py-0.5 text-[12px] font-bold"
+      className="inline-flex items-center rounded-full px-2.5 py-0.5 text-[12px] font-bold"
       style={{
         background: fundoCalendarioSocio(partnerId),
         color: corDoSocio(partnerId),
@@ -43,7 +43,7 @@ export function PilulaSocio({
 
 export function PageStack({ children }: { children: ReactNode }) {
   return (
-    <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-4 px-4 py-5 sm:px-6 lg:px-8">
+    <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-4 px-4 pt-3.5 pb-6 sm:px-6 sm:py-5 lg:px-8">
       {children}
     </div>
   );
@@ -63,7 +63,12 @@ export function Card({
   className?: string;
 }) {
   return (
-    <section className={cn("rounded-2xl bg-white p-4 shadow-sm sm:p-5", className)}>
+    <section
+      className={cn(
+        "rounded-[26px] border border-[#ECEEF2] bg-white p-4 shadow-[0_10px_26px_rgba(15,23,42,0.06),0_2px_6px_rgba(15,23,42,0.03)] sm:rounded-2xl sm:p-5",
+        className,
+      )}
+    >
       {title || action ? (
         <div className="mb-4 flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -84,7 +89,7 @@ export function StatusBadge({ value }: { value: string }) {
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide",
+        "inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide",
         STATUS_CLASS[value] ?? "bg-tse-bg text-tse-muted",
       )}
     >
@@ -147,7 +152,9 @@ export function EmptyState({ children }: { children: ReactNode }) {
 
 export function TableWrap({ children }: { children: ReactNode }) {
   return (
-    <div className="overflow-x-auto rounded-xl bg-white shadow-sm">{children}</div>
+    <div className="overflow-x-auto rounded-[24px] border border-[#ECEEF2] bg-white shadow-[0_10px_26px_rgba(15,23,42,0.06),0_2px_6px_rgba(15,23,42,0.03)] sm:rounded-2xl">
+      {children}
+    </div>
   );
 }
 
@@ -183,7 +190,7 @@ export function SelectField({
       <select
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className="h-9 w-full rounded-md border border-tse-border bg-white px-2.5 text-[13px] text-tse-text outline-none focus:border-tse-yellow"
+        className="h-10 w-full rounded-xl border border-tse-border bg-white px-3 text-[13px] text-tse-text outline-none focus:border-tse-yellow sm:h-9 sm:rounded-lg"
       >
         {children}
       </select>
@@ -209,7 +216,7 @@ export function TextField({
         value={value}
         onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}
-        className="h-9 w-full rounded-md border border-tse-border bg-white px-2.5 text-[13px] text-tse-text outline-none focus:border-tse-yellow"
+        className="h-10 w-full rounded-xl border border-tse-border bg-white px-3 text-[13px] text-tse-text outline-none focus:border-tse-yellow sm:h-9 sm:rounded-lg"
       />
     </label>
   );

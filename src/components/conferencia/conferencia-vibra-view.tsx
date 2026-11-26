@@ -441,7 +441,7 @@ export function ConferenciaVibraView() {
         <button
           type="button"
           onClick={() => setModalNovoAbast(true)}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-tse-olive px-3.5 py-2 text-[13px] font-semibold text-tse-text shadow-sm transition hover:brightness-95"
+          className="inline-flex items-center gap-1.5 rounded-full bg-tse-olive px-4 py-2 text-[13px] font-semibold text-[#101820] shadow-sm transition hover:brightness-95 sm:rounded-xl"
         >
           <Plus className="size-4" />
           Incluir abastecimento
@@ -595,8 +595,143 @@ export function ConferenciaVibraView() {
                   : "Nenhum trecho neste recorte."}
         </p>
       ) : (
-        <TableWrap>
-          <table className={`${tableClass} min-w-[1280px]`}>
+        <>
+          {/* Mobile: cards nativos sem scroll horizontal */}
+          <div className="space-y-3 md:hidden">
+            <div className="flex items-center justify-between px-1">
+              <label className="flex items-center gap-2 text-[12px] font-semibold text-tse-muted">
+                <input
+                  type="checkbox"
+                  checked={todosVisiveisSelecionados}
+                  onChange={selecionarTodosVisiveis}
+                  className="size-4 accent-[#C4A77D]"
+                />
+                Selecionar todos ({linhas.length})
+              </label>
+              <span className="text-[12px] font-semibold tabular-nums text-tse-text">
+                {formatLitros(dados.totalLitros)} · {formatBRL(dados.totalValor)}
+              </span>
+            </div>
+
+            {linhas.map((linha) => {
+              const marcada = selecionados.has(linha.legId);
+              const checagemResumo = textoChecagemResumo(linha);
+              return (
+                <article
+                  key={linha.key}
+                  className={cn(
+                    "rounded-3xl border bg-white p-4 shadow-[0_2px_12px_rgba(15,23,42,0.04)] transition",
+                    marcada ? "border-tse-yellow bg-[#FBF8F3]" : "border-[#ECEEF2]",
+                  )}
+                >
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="flex items-start gap-2.5">
+                      <input
+                        type="checkbox"
+                        checked={marcada}
+                        onChange={() => alternarSelecao(linha.legId)}
+                        aria-label={`Selecionar ${linha.route}`}
+                        className="mt-1 size-4 accent-[#C4A77D]"
+                      />
+                      <div className="min-w-0">
+                        <Link
+                          href={`/itinerarios/${linha.itineraryId}`}
+                          className="block text-[14px] leading-snug font-bold text-[#101820] hover:underline"
+                        >
+                          {linha.route}
+                        </Link>
+                        <p className="mt-0.5 text-[12px] text-tse-muted tabular-nums">
+                          {formatDate(linha.date)}
+                          {linha.blockHours > 0 ? ` · ${formatHours(linha.blockHours)}` : ""}
+                          {linha.litrosCalc > 0 ? ` · prev. ${formatLitros(linha.litrosCalc)}` : ""}
+                        </p>
+                      </div>
+                    </div>
+                    {linha.abastecimentoId != null ? (
+                      <span className="shrink-0 rounded-full bg-[#279B78]/12 px-2.5 py-0.5 text-[11px] font-bold text-[#279B78]">
+                        Abastecido
+                      </span>
+                    ) : (
+                      <span className="shrink-0 rounded-full bg-[#F3F4F6] px-2.5 py-0.5 text-[11px] font-bold text-tse-muted">
+                        Sem NF
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#F1F2F5] pt-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {linha.rateioParticipacao ? (
+                        <PilulaSocio title="Traslado · rateio entre todos os sócios">
+                          {rotuloSocio(linha)}
+                        </PilulaSocio>
+                      ) : (
+                        <PilulaSocio partnerId={linha.partnerId}>
+                          {rotuloSocio(linha)}
+                        </PilulaSocio>
+                      )}
+                      {linha.referencia ? (
+                        linha.anexoUrl ? (
+                          <a
+                            href={linha.anexoUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="rounded-full bg-tse-soft px-2.5 py-0.5 text-[12px] font-bold text-[#8A6E45]"
+                          >
+                            Ref. {linha.referencia}
+                          </a>
+                        ) : (
+                          <span className="rounded-full bg-[#F5F6F8] px-2.5 py-0.5 text-[12px] font-bold text-tse-text">
+                            Ref. {linha.referencia}
+                          </span>
+                        )
+                      ) : null}
+                    </div>
+
+                    {linha.litrosAbast != null || linha.amount != null ? (
+                      <div className="text-right tabular-nums">
+                        <p className="text-[14px] font-bold text-[#101820]">
+                          {linha.amount != null ? formatBRL(linha.amount) : "—"}
+                        </p>
+                        <p className="text-[11px] text-tse-muted">
+                          {linha.litrosAbast != null ? formatLitros(linha.litrosAbast) : "—"}
+                          {linha.icao ? ` · ${linha.icao}` : ""}
+                        </p>
+                      </div>
+                    ) : null}
+                  </div>
+
+                  <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <span className="text-tse-muted">
+                      {checagemResumo ?? rotuloStatusLinha(linha.status)}
+                    </span>
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => selecionarSaida(linha.legId)}
+                        className="font-semibold text-[#1D4ED8] hover:underline"
+                      >
+                        Selecionar saída
+                      </button>
+                      {linha.referencia ? (
+                        <button
+                          type="button"
+                          onClick={() => desfazerTrecho(linha.legId)}
+                          className="font-semibold text-[#8B5E3C] hover:underline"
+                        >
+                          Desfazer
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+
+          {/* Desktop: tabela completa */}
+          <div className="hidden md:block">
+            <TableWrap>
+              <table className={`${tableClass} min-w-[1280px]`}>
             <thead className={theadClass}>
               <tr>
                 <th className={thClass}>
@@ -818,19 +953,83 @@ export function ConferenciaVibraView() {
             </tfoot>
           </table>
         </TableWrap>
+          </div>
+        </>
       )}
 
       {dados.orfaos.length > 0 ? (
-        <section className="rounded-2xl border border-[#F5E6D3] bg-[#FFFBF5] p-4 sm:p-5">
+        <section className="rounded-3xl border border-[#F5E6D3] bg-[#FFFBF5] p-4 sm:rounded-2xl sm:p-5">
           <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
             <p className="text-[11px] font-bold tracking-wide text-[#8B5E3C] uppercase">
               Comprovantes sem trecho alocado ({dados.orfaos.length})
             </p>
             <p className="text-[12px] text-[#8B5E3C]/80">
-              Selecione trechos na tabela acima e clique em Escolher NF para vincular.
+              Selecione trechos acima e clique em Escolher NF para vincular.
             </p>
           </div>
-          <TableWrap>
+
+          {/* Mobile: cards */}
+          <ul className="space-y-2.5 md:hidden">
+            {dados.orfaos.map((item) => {
+              const ehManual = item.abastecimentoId.startsWith("abast-manual-");
+              return (
+                <li
+                  key={item.key}
+                  className="rounded-2xl border border-[#F0DFC8] bg-white p-3.5 shadow-[0_1px_6px_rgba(15,23,42,0.03)]"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="text-[13px] font-bold tabular-nums text-[#101820]">
+                        {formatDate(item.date)} · {item.icao}
+                      </p>
+                      {item.cidade ? (
+                        <p className="text-[11px] text-tse-muted">{item.cidade}</p>
+                      ) : null}
+                    </div>
+                    <div className="text-right tabular-nums">
+                      <p className="text-[14px] font-bold text-[#101820]">
+                        {item.amount != null ? formatBRL(item.amount) : "—"}
+                      </p>
+                      <p className="text-[11px] text-tse-muted">
+                        {formatLitros(item.litros)}
+                        {item.precoLitro ? ` · ${formatPrecoLitro(item.precoLitro)}` : ""}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="mt-2.5 flex items-center justify-between border-t border-[#F5EFE6] pt-2 text-[12px]">
+                    {item.anexoUrl ? (
+                      <a
+                        href={item.anexoUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="font-semibold text-[#8A6E45] hover:underline"
+                      >
+                        Ref. {item.referencia}
+                      </a>
+                    ) : (
+                      <span className="font-semibold text-tse-text">Ref. {item.referencia}</span>
+                    )}
+                    {ehManual ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          removerAbastecimentoManual(item.abastecimentoId);
+                          setAvisoAlocacao(`Abastecimento Ref. ${item.referencia} removido.`);
+                        }}
+                        className="font-semibold text-[#B91C1C] hover:underline"
+                      >
+                        Remover
+                      </button>
+                    ) : null}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+
+          {/* Desktop: tabela */}
+          <div className="hidden md:block">
+            <TableWrap>
             <table className={tableClass}>
               <thead className={theadClass}>
                 <tr>
@@ -916,6 +1115,7 @@ export function ConferenciaVibraView() {
               </tfoot>
             </table>
           </TableWrap>
+          </div>
         </section>
       ) : null}
 
@@ -929,8 +1129,8 @@ export function ConferenciaVibraView() {
       />
 
       {selecionados.size > 0 ? (
-        <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center p-4 sm:p-5">
-          <div className="pointer-events-auto flex w-full max-w-3xl flex-wrap items-center gap-3 rounded-2xl border border-tse-border bg-white px-4 py-3 shadow-[0_12px_40px_rgba(0,0,0,0.14)]">
+        <div className="pointer-events-none fixed inset-x-0 bottom-[4.75rem] z-40 flex justify-center p-3 sm:p-5 lg:bottom-0">
+          <div className="pointer-events-auto flex w-full max-w-3xl flex-wrap items-center gap-3 rounded-3xl border border-tse-border bg-white px-4 py-3 shadow-[0_12px_40px_rgba(0,0,0,0.16)] sm:rounded-2xl">
             <div className="min-w-0 flex-1">
               <p className="text-[11px] font-bold tracking-wide text-tse-muted uppercase">
                 Seleção

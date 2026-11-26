@@ -125,7 +125,7 @@ export function FiltrosOperacao({
           className={cn(
             "cursor-pointer appearance-none truncate outline-none",
             compacto
-              ? "h-10 w-full rounded-xl border border-tse-line bg-white px-3 pr-8 text-[14px] font-semibold"
+              ? "h-10 w-full rounded-full border border-[#E6E8EC] bg-white px-4 pr-8 text-[13px] font-semibold shadow-[0_1px_4px_rgba(15,23,42,0.04)]"
               : "max-w-[min(100%,12rem)] bg-transparent pr-7 text-[15px] font-semibold text-tse-text sm:max-w-none sm:text-[16px]",
           )}
         >
@@ -155,7 +155,7 @@ export function FiltrosOperacao({
           <select
             value={aircraftId}
             onChange={(event) => setAircraftId(event.target.value)}
-            className="h-10 w-full cursor-pointer appearance-none truncate rounded-xl border border-tse-line bg-white px-3 pr-8 text-[14px] font-semibold outline-none"
+            className="h-10 w-full cursor-pointer appearance-none truncate rounded-full border border-[#E6E8EC] bg-white px-4 pr-8 text-[13px] font-semibold shadow-[0_1px_4px_rgba(15,23,42,0.04)] outline-none"
           >
             <option value="todas">Toda a operação</option>
             {aircraft.map((item) => (
@@ -173,7 +173,7 @@ export function FiltrosOperacao({
             aria-haspopup="listbox"
             aria-label={`Período: ${rotulo}`}
             onClick={() => setAberto((atual) => !atual)}
-            className="flex h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-xl border-2 border-tse-yellow bg-tse-yellow-strong/30 px-3 text-[14px] font-bold outline-none"
+            className="flex h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-full border border-tse-yellow bg-tse-soft px-4 text-[13px] font-bold text-[#101820] shadow-[0_1px_4px_rgba(196,167,125,0.22)] outline-none"
           >
             <span className="truncate">{rotulo}</span>
             <ChevronDown className="size-4 shrink-0 text-tse-text" aria-hidden />
@@ -228,7 +228,7 @@ export function FiltrosOperacao({
   }
 
   return (
-    <div className="flex flex-col gap-3 rounded-2xl bg-white px-4 py-3 shadow-sm sm:px-6 lg:flex-row lg:items-center lg:justify-between">
+    <div className="flex flex-col gap-3 rounded-3xl border border-[#ECEEF2] bg-white px-4 py-3 shadow-[0_2px_12px_rgba(15,23,42,0.04)] sm:rounded-2xl sm:px-6 lg:flex-row lg:items-center lg:justify-between">
       <div className="flex flex-row flex-wrap items-center gap-3 sm:gap-8">
         <label className="flex min-w-0 items-center gap-2">
           <Plane className="size-5 shrink-0 fill-tse-yellow text-tse-yellow" aria-hidden />

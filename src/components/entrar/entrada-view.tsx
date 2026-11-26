@@ -3,7 +3,12 @@
 import { useEffect, useState } from "react";
 import { Eye, EyeOff, LoaderCircle, ScanFace } from "lucide-react";
 import { cn } from "@/lib/format";
-import { CHAVE_BIO_PENDENTE, CHAVE_BIOMETRIA, CHAVE_EMAIL, COOKIE_LEMBRAR } from "@/lib/lembrar-cookie";
+import {
+  CHAVE_BIO_PENDENTE,
+  CHAVE_BIOMETRIA,
+  CHAVE_EMAIL,
+  COOKIE_LEMBRAR,
+} from "@/lib/lembrar-cookie";
 import { clienteNavegador } from "@/services/supabase-navegador";
 import { validarSessao } from "@/services/usuarios";
 
@@ -35,7 +40,7 @@ function guardarEmail(valor: string, lembrar: boolean): void {
 type FaseEntrada = "splash" | "form";
 
 const CAMPO_ENTRADA =
-  "aero-campo h-11 w-full rounded-xl border border-white/20 bg-[#3D3D3C] px-3 text-[15px] text-white shadow-none outline-none ring-0 transition-colors placeholder:text-white/35 focus:border-tse-yellow focus:shadow-none focus:ring-0 focus:outline-none read-only:cursor-wait";
+  "h-12 w-full rounded-2xl border border-white/18 bg-white/10 px-4 text-[15px] text-white shadow-none outline-none ring-0 backdrop-blur-md transition-colors placeholder:text-white/45 focus:border-[#C4A77D] focus:bg-white/15 focus:shadow-none focus:ring-0 focus:outline-none read-only:cursor-wait";
 
 function MarcaEntrada({ animada, compacta }: { animada: boolean; compacta: boolean }) {
   return (
@@ -44,7 +49,7 @@ function MarcaEntrada({ animada, compacta }: { animada: boolean; compacta: boole
         viewBox="0 0 32 32"
         className={cn(
           "text-white transition-all duration-700",
-          compacta ? "size-16 sm:size-20" : "size-24 sm:size-28",
+          compacta ? "size-14 sm:size-16" : "size-24 sm:size-28",
         )}
         aria-hidden
       >
@@ -55,7 +60,7 @@ function MarcaEntrada({ animada, compacta }: { animada: boolean; compacta: boole
           height="30.5"
           rx="8"
           fill="currentColor"
-          fillOpacity="0.08"
+          fillOpacity="0.1"
           stroke="currentColor"
           strokeOpacity="0.45"
         />
@@ -71,7 +76,7 @@ function MarcaEntrada({ animada, compacta }: { animada: boolean; compacta: boole
         <path
           d="M12 17.4h8"
           fill="none"
-          stroke="#F5C400"
+          stroke="#C4A77D"
           strokeWidth="1.7"
           strokeLinecap="round"
           className={animada ? "aero-barra" : undefined}
@@ -80,7 +85,7 @@ function MarcaEntrada({ animada, compacta }: { animada: boolean; compacta: boole
       <p
         className={cn(
           "font-semibold tracking-[0.34em] text-white/75 transition-all duration-700",
-          compacta ? "mt-4 text-[10px]" : "mt-6 text-[11px] sm:text-xs",
+          compacta ? "mt-3 text-[10px]" : "mt-6 text-[11px] sm:text-xs",
           animada && "aero-dynamics",
         )}
       >
@@ -89,7 +94,7 @@ function MarcaEntrada({ animada, compacta }: { animada: boolean; compacta: boole
       <p
         className={cn(
           "-mt-0.5 font-bold tracking-[0.2em] text-white transition-all duration-700",
-          compacta ? "text-[22px] sm:text-[26px]" : "text-[28px] sm:text-[34px]",
+          compacta ? "text-[21px] sm:text-[24px]" : "text-[28px] sm:text-[34px]",
           animada && "aero-aero",
         )}
       >
@@ -121,7 +126,7 @@ export function EntradaView({
 
   useEffect(() => {
     const reduzido = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const timer = window.setTimeout(() => setFase("form"), reduzido ? 0 : 2600);
+    const timer = window.setTimeout(() => setFase("form"), reduzido ? 0 : 2200);
     return () => window.clearTimeout(timer);
   }, []);
 
@@ -186,153 +191,206 @@ export function EntradaView({
     }
   }
 
+  if (fase === "splash") {
+    return (
+      <main className="relative flex min-h-dvh flex-col items-center justify-start overflow-hidden bg-[#0B1218] px-6 pt-[18vh] text-white sm:pt-[16vh]">
+        <img
+          src="/images/fundo-inicio.jpg"
+          alt=""
+          aria-hidden
+          className="pointer-events-none absolute inset-0 size-full object-cover object-center select-none"
+        />
+        <div
+          className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#0B1218]/65 via-[#0B1218]/15 to-[#0B1218]/45"
+          aria-hidden
+        />
+        <div className="relative z-10 flex flex-col items-center drop-shadow-[0_6px_24px_rgba(0,0,0,0.55)]">
+          <MarcaEntrada animada compacta={false} />
+          <p className="sr-only">Abrindo a Dynamics Aero</p>
+        </div>
+      </main>
+    );
+  }
+
   return (
-    <main className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-tse-text px-6 text-white">
-      <div className="relative z-10 flex w-full max-w-sm flex-col items-center">
-        <MarcaEntrada animada={fase === "splash"} compacta={fase === "form"} />
-        {fase === "form" ? (
-          <form
-            method="post"
-            action="/acesso"
-            onSubmit={aoEnviar}
-            aria-busy={enviando}
-            className="aero-sobe mt-8 w-full"
-          >
-            <input type="hidden" name="primeiro" value={primeiroAcesso ? "1" : "0"} />
-            <p className="text-center text-[11px] font-semibold tracking-[0.28em] text-white/55 uppercase">
-              {primeiroAcesso ? "Primeiro acesso" : "Acesso"}
-            </p>
-            <h1 className="mt-2 text-center text-[22px] font-bold tracking-tight text-white">
+    <main className="relative flex min-h-dvh flex-col items-center justify-center overflow-hidden bg-[#0B1218] px-5 py-8 text-white sm:p-6">
+      <img
+        src="/images/fundo-inicio.jpg"
+        alt=""
+        aria-hidden
+        className="pointer-events-none absolute inset-0 size-full object-cover object-center select-none"
+      />
+      <div
+        className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#0B1218]/70 via-[#0B1218]/35 to-[#0B1218]/85"
+        aria-hidden
+      />
+
+      <div className="relative z-10 flex w-full max-w-[400px] flex-col gap-6 sm:gap-7">
+        {/* Marca no topo sobre o céu escuro */}
+        <div className="flex justify-center drop-shadow-[0_6px_22px_rgba(0,0,0,0.6)]">
+          <MarcaEntrada animada={false} compacta />
+        </div>
+
+        {/* Formulário integrado em vidro fosco escuro */}
+        <form
+          method="post"
+          action="/acesso"
+          onSubmit={aoEnviar}
+          aria-busy={enviando}
+          className="aero-sobe rounded-[28px] border border-white/15 bg-[#101820]/72 px-5 pt-6 pb-6 shadow-[0_24px_60px_rgba(0,0,0,0.55)] backdrop-blur-xl sm:px-6 sm:py-7"
+        >
+          <input type="hidden" name="primeiro" value={primeiroAcesso ? "1" : "0"} />
+
+          <div className="text-center">
+            <h1 className="text-[22px] font-bold tracking-tight text-white">
               {primeiroAcesso ? "Criar o primeiro acesso" : "Entrar na operação"}
             </h1>
-            <p className="mt-2 text-center text-[14px] leading-5 text-white/60">
+            <p className="mt-1 text-[13px] leading-5 text-white/65">
               {primeiroAcesso
                 ? "Esse acesso comanda o cockpit. Depois dá para incluir o restante da equipe."
                 : "Use o e-mail e a senha da operação."}
             </p>
+          </div>
 
-            <div
-              className={cn(
-                "mt-7 flex flex-col gap-4 transition-opacity",
-                enviando && "pointer-events-none opacity-70",
-              )}
-            >
-              {primeiroAcesso ? (
-                <label>
-                  <span className="mb-1.5 block text-[11px] font-semibold tracking-[0.18em] text-white/55 uppercase">
-                    Nome
-                  </span>
-                  <input
-                    required
-                    name="nome"
-                    autoComplete="name"
-                    value={nome}
-                    readOnly={enviando}
-                    onChange={(event) => setNome(event.target.value)}
-                    className={CAMPO_ENTRADA}
-                  />
-                </label>
-              ) : null}
+          <div
+            className={cn(
+              "mt-5 flex flex-col gap-3.5 transition-opacity",
+              enviando && "pointer-events-none opacity-70",
+            )}
+          >
+            {primeiroAcesso ? (
               <label>
-                <span className="mb-1.5 block text-[11px] font-semibold tracking-[0.18em] text-white/55 uppercase">
-                  E-mail
+                <span className="mb-1.5 block text-[12px] font-semibold text-white/80">
+                  Nome
                 </span>
                 <input
                   required
-                  type="email"
-                  name="email"
-                  autoComplete={primeiroAcesso ? "username" : "username webauthn"}
-                  value={email}
+                  name="nome"
+                  autoComplete="name"
+                  placeholder="Seu nome"
+                  value={nome}
                   readOnly={enviando}
-                  onChange={(event) => setEmail(event.target.value)}
+                  onChange={(event) => setNome(event.target.value)}
                   className={CAMPO_ENTRADA}
                 />
               </label>
-              <label>
-                <span className="mb-1.5 block text-[11px] font-semibold tracking-[0.18em] text-white/55 uppercase">
-                  Senha
-                </span>
-                <span className="relative block">
-                  <input
-                    required
-                    name="senha"
-                    type={mostrarSenha ? "text" : "password"}
-                    autoComplete={primeiroAcesso ? "new-password" : "current-password"}
-                    minLength={8}
-                    value={senha}
-                    readOnly={enviando}
-                    onChange={(event) => setSenha(event.target.value)}
-                    className={`${CAMPO_ENTRADA} pr-11`}
-                  />
-                  <button
-                    type="button"
-                    disabled={enviando}
-                    onClick={() => setMostrarSenha((atual) => !atual)}
-                    aria-label={mostrarSenha ? "Ocultar senha" : "Mostrar senha"}
-                    className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-white/70 hover:text-white disabled:opacity-50"
-                  >
-                    {mostrarSenha ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
-                  </button>
-                </span>
-              </label>
-            </div>
+            ) : null}
 
-            <div className="mt-4 flex flex-col gap-2">
-              <label className="flex items-center gap-2 text-[14px] text-white/80">
+            <label>
+              <span className="mb-1.5 block text-[12px] font-semibold text-white/80">
+                E-mail
+              </span>
+              <input
+                required
+                type="email"
+                name="email"
+                autoComplete={primeiroAcesso ? "username" : "username webauthn"}
+                placeholder="nome@empresa.com"
+                value={email}
+                readOnly={enviando}
+                onChange={(event) => setEmail(event.target.value)}
+                className={CAMPO_ENTRADA}
+              />
+            </label>
+
+            <label>
+              <span className="mb-1.5 block text-[12px] font-semibold text-white/80">
+                Senha
+              </span>
+              <span className="relative block">
+                <input
+                  required
+                  name="senha"
+                  type={mostrarSenha ? "text" : "password"}
+                  autoComplete={primeiroAcesso ? "new-password" : "current-password"}
+                  placeholder="••••••••"
+                  minLength={8}
+                  value={senha}
+                  readOnly={enviando}
+                  onChange={(event) => setSenha(event.target.value)}
+                  className={`${CAMPO_ENTRADA} pr-12`}
+                />
+                <button
+                  type="button"
+                  disabled={enviando}
+                  onClick={() => setMostrarSenha((atual) => !atual)}
+                  aria-label={mostrarSenha ? "Ocultar senha" : "Mostrar senha"}
+                  className="absolute inset-y-0 right-0 flex w-12 items-center justify-center text-white/60 hover:text-white disabled:opacity-50"
+                >
+                  {mostrarSenha ? (
+                    <EyeOff className="size-4" aria-hidden />
+                  ) : (
+                    <Eye className="size-4" aria-hidden />
+                  )}
+                </button>
+              </span>
+            </label>
+          </div>
+
+          <div className="mt-4 flex flex-col gap-2.5">
+            <label className="flex items-center gap-2.5 text-[13px] font-medium text-white/85">
+              <input
+                type="checkbox"
+                name="lembrar"
+                value="1"
+                checked={lembrar}
+                disabled={enviando}
+                onChange={(event) => {
+                  const marcado = event.target.checked;
+                  setLembrar(marcado);
+                  if (!marcado) setUsarBiometria(false);
+                }}
+                className="size-4 rounded accent-[#C4A77D]"
+              />
+              Lembrar-me neste aparelho
+            </label>
+            {biometria && !temPasskey ? (
+              <label className="flex items-start gap-2.5 text-[13px] font-medium text-white/85">
                 <input
                   type="checkbox"
-                  name="lembrar"
-                  value="1"
-                  checked={lembrar}
-                  disabled={enviando}
-                  onChange={(event) => {
-                    const marcado = event.target.checked;
-                    setLembrar(marcado);
-                    if (!marcado) setUsarBiometria(false);
-                  }}
-                  className="size-4 accent-[#F5C400]"
+                  checked={lembrar && usarBiometria}
+                  disabled={!lembrar || enviando}
+                  onChange={(event) => setUsarBiometria(event.target.checked)}
+                  className="mt-0.5 size-4 rounded accent-[#C4A77D]"
                 />
-                Lembrar-me neste aparelho
-              </label>
-              {biometria && !temPasskey ? (
-                <label className="flex items-start gap-2 text-[14px] text-white/80">
-                  <input
-                    type="checkbox"
-                    checked={lembrar && usarBiometria}
-                    disabled={!lembrar || enviando}
-                    onChange={(event) => setUsarBiometria(event.target.checked)}
-                    className="mt-0.5 size-4 accent-[#F5C400]"
-                  />
-                  <span>
-                    {rotuloBio.replace("Entrar com ", "Ativar ")}
-                    <span className="mt-0.5 block text-[12px] leading-4 text-white/50">
-                      O aparelho pede a biometria na próxima entrada. A senha não fica salva.
-                    </span>
+                <span>
+                  {rotuloBio.replace("Entrar com ", "Ativar ")}
+                  <span className="mt-0.5 block text-[11px] leading-4 font-normal text-white/55">
+                    O aparelho pede a biometria na próxima entrada. A senha não fica salva.
                   </span>
-                </label>
-              ) : null}
-            </div>
-
-            {erro ? (
-              <p className="mt-4 text-center text-[13px] font-semibold text-[#FCA5A5]" role="alert">
-                {erro}
-              </p>
+                </span>
+              </label>
             ) : null}
+          </div>
 
-            {enviando ? (
-              <p className="mt-4 text-center text-[13px] font-semibold text-white/70" aria-live="polite">
-                Validando o acesso…
-              </p>
-            ) : null}
+          {erro ? (
+            <p
+              className="mt-4 rounded-2xl border border-red-400/25 bg-red-500/15 px-3.5 py-2.5 text-center text-[13px] font-semibold text-red-200"
+              role="alert"
+            >
+              {erro}
+            </p>
+          ) : null}
 
+          {enviando ? (
+            <p
+              className="mt-3 text-center text-[13px] font-semibold text-white/75"
+              aria-live="polite"
+            >
+              Validando o acesso…
+            </p>
+          ) : null}
+
+          <div className="pt-5">
             <button
               type="submit"
               disabled={enviando}
-              className="mt-7 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-tse-yellow text-[15px] font-bold text-tse-text shadow-none outline-none ring-0 transition-colors hover:bg-tse-yellow-strong focus-visible:outline-none disabled:cursor-wait disabled:opacity-80"
+              className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#C4A77D] to-[#D4BA93] text-[15px] font-bold text-[#101820] shadow-[0_10px_24px_rgba(196,167,125,0.35)] outline-none ring-0 transition hover:brightness-105 active:scale-[0.99] focus-visible:outline-none disabled:cursor-wait disabled:opacity-80"
             >
               {enviando ? <LoaderCircle className="size-4 animate-spin" aria-hidden /> : null}
               {enviando ? "Entrando…" : primeiroAcesso ? "Criar e entrar" : "Entrar"}
             </button>
+
             {temPasskey && biometria && !primeiroAcesso ? (
               <button
                 type="button"
@@ -340,7 +398,7 @@ export function EntradaView({
                 onClick={() => {
                   void aoUsarBiometria();
                 }}
-                className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-white/25 text-[15px] font-bold text-white hover:border-[#F5C400] disabled:cursor-wait disabled:opacity-60"
+                className="mt-3 flex h-12 w-full items-center justify-center gap-2 rounded-full border border-white/20 bg-white/10 text-[14px] font-bold text-white backdrop-blur-md transition hover:border-[#C4A77D]/60 hover:bg-white/15 disabled:cursor-wait disabled:opacity-60"
               >
                 {enviando ? (
                   <LoaderCircle className="size-4 animate-spin" aria-hidden />
@@ -350,10 +408,8 @@ export function EntradaView({
                 {enviando ? "Entrando…" : rotuloBio}
               </button>
             ) : null}
-          </form>
-        ) : (
-          <p className="sr-only">Abrindo a Dynamics Aero</p>
-        )}
+          </div>
+        </form>
       </div>
     </main>
   );

@@ -179,7 +179,7 @@ function Conversa({ telefone, month }: { telefone: string; month: string }) {
         />
         <button
           type="submit"
-          className="h-10 rounded-full bg-tse-olive px-4 text-[13px] font-bold text-white hover:bg-[#3D3D3C]"
+          className="h-10 rounded-full bg-tse-olive px-4 text-[13px] font-bold text-[#101820] hover:bg-tse-olive-strong"
         >
           Enviar
         </button>
