@@ -31,6 +31,7 @@ import type {
   MaintenanceItem,
   AlocacaoVibra,
   Partner,
+  PartnerOverrideVibra,
   Rota,
 } from "@/types/operacao";
 
@@ -56,6 +57,8 @@ export type BaseDados = {
   alocacoesVibra: AlocacaoVibra[];
   /** Abastecimentos incluídos manualmente pelo usuário. */
   abastecimentosManuais: AbastecimentoManual[];
+  /** Correção manual do sócio por trecho na conferência Vibra. */
+  partnerOverridesVibra: PartnerOverrideVibra[];
 };
 
 export const INITIAL_BASE: BaseDados = {
@@ -74,12 +77,14 @@ export const INITIAL_BASE: BaseDados = {
   aerodromos: AERODROMOS_SEED,
   alocacoesVibra: [],
   abastecimentosManuais: [],
+  partnerOverridesVibra: [],
 };
 
 const STORAGE_KEY = "dynamics-aero-dados-v1";
 const SEED_KEY = "dynamics-aero-seed-v1";
 const ALOCACOES_VIBRA_KEY = "dynamics-aero-alocacoes-vibra-v1";
 const ABASTECIMENTOS_MANUAIS_KEY = "dynamics-aero-abastecimentos-manuais-v1";
+const PARTNER_OVERRIDES_VIBRA_KEY = "dynamics-aero-partner-overrides-vibra-v1";
 
 let current: BaseDados = INITIAL_BASE;
 let hidratado = false;
@@ -202,6 +207,49 @@ function mesclarAbastecimentosManuais(
   return [...mapa.values()];
 }
 
+function normalizarPartnerOverrideVibra(item: unknown): PartnerOverrideVibra | null {
+  if (typeof item !== "object" || item === null) return null;
+  const registro = item as Record<string, unknown>;
+  const legId = String(registro.legId ?? "").trim();
+  const partnerId = String(registro.partnerId ?? "").trim();
+  if (!legId || !partnerId) return null;
+  return { legId, partnerId };
+}
+
+function salvarPartnerOverridesVibraLocais(itens: PartnerOverrideVibra[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(PARTNER_OVERRIDES_VIBRA_KEY, JSON.stringify(itens));
+  } catch {
+    // ignore quota / private mode
+  }
+}
+
+function lerPartnerOverridesVibraLocais(): PartnerOverrideVibra[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const bruto = window.localStorage.getItem(PARTNER_OVERRIDES_VIBRA_KEY);
+    if (!bruto) return [];
+    const parsed: unknown = JSON.parse(bruto);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .map(normalizarPartnerOverrideVibra)
+      .filter((item): item is PartnerOverrideVibra => item != null);
+  } catch {
+    return [];
+  }
+}
+
+function mesclarPartnerOverridesVibra(
+  primario: PartnerOverrideVibra[] | undefined,
+  secundario: PartnerOverrideVibra[] | undefined,
+): PartnerOverrideVibra[] {
+  const mapa = new Map<string, PartnerOverrideVibra>();
+  for (const item of secundario ?? []) mapa.set(item.legId, item);
+  for (const item of primario ?? []) mapa.set(item.legId, item);
+  return [...mapa.values()];
+}
+
 export function getPronto(): boolean {
   return hidratado;
 }
@@ -236,6 +284,7 @@ function mensagem(error: unknown): string {
 function persistir(next: BaseDados): void {
   salvarAlocacoesLocais(next.alocacoesVibra ?? []);
   salvarAbastecimentosManuaisLocais(next.abastecimentosManuais ?? []);
+  salvarPartnerOverridesVibraLocais(next.partnerOverridesVibra ?? []);
   const marca = ++geracao;
   void gravarOperacao(next)
     .then(() => {
@@ -256,6 +305,7 @@ export function updateBase(recipe: (atual: BaseDados) => BaseDados): void {
     current = recipe(current);
     salvarAlocacoesLocais(current.alocacoesVibra ?? []);
     salvarAbastecimentosManuaisLocais(current.abastecimentosManuais ?? []);
+    salvarPartnerOverridesVibraLocais(current.partnerOverridesVibra ?? []);
     emit();
     return;
   }
@@ -303,6 +353,9 @@ function lerBase(parsed: unknown): BaseDados | null {
   const abastecimentosManuais = (asArray<unknown>(parsed.abastecimentosManuais) ?? [])
     .map(normalizarAbastecimentoManual)
     .filter((item): item is AbastecimentoManual => item != null);
+  const partnerOverridesVibra = (asArray<unknown>(parsed.partnerOverridesVibra) ?? [])
+    .map(normalizarPartnerOverrideVibra)
+    .filter((item): item is PartnerOverrideVibra => item != null);
   if (!aircraft || !partners || !crew || !hangars || !seguros || !itineraries || !maintenance) {
     return null;
   }
@@ -322,6 +375,7 @@ function lerBase(parsed: unknown): BaseDados | null {
     aerodromos,
     alocacoesVibra,
     abastecimentosManuais,
+    partnerOverridesVibra,
   };
 }
 
@@ -342,6 +396,7 @@ export async function hidratarBanco(): Promise<void> {
 
     const alocacoesLocais = lerAlocacoesLocais();
     const abastManuaisLocais = lerAbastecimentosManuaisLocais();
+    const partnerOverridesLocais = lerPartnerOverridesVibraLocais();
     if (seedNovo) {
       // Novo seed de dados (itinerários etc.), mas preserva alocações manuais Vibra.
       const alocacoesPreservadas = mesclarAlocacoes(remoto?.alocacoesVibra, alocacoesLocais);
@@ -349,13 +404,19 @@ export async function hidratarBanco(): Promise<void> {
         remoto?.abastecimentosManuais,
         abastManuaisLocais,
       );
+      const partnerOverridesPreservados = mesclarPartnerOverridesVibra(
+        remoto?.partnerOverridesVibra,
+        partnerOverridesLocais,
+      );
       current = {
         ...INITIAL_BASE,
         alocacoesVibra: alocacoesPreservadas,
         abastecimentosManuais: abastPreservados,
+        partnerOverridesVibra: partnerOverridesPreservados,
       };
       salvarAlocacoesLocais(alocacoesPreservadas);
       salvarAbastecimentosManuaisLocais(abastPreservados);
+      salvarPartnerOverridesVibraLocais(partnerOverridesPreservados);
       await gravarOperacao(current);
       window.localStorage.setItem(SEED_KEY, SEED_OPERACAO);
     } else if (remoto && remoto.aircraft.length > 0) {
@@ -364,26 +425,40 @@ export async function hidratarBanco(): Promise<void> {
         remoto.abastecimentosManuais,
         abastManuaisLocais,
       );
+      const partnerOverridesMesclados = mesclarPartnerOverridesVibra(
+        remoto.partnerOverridesVibra,
+        partnerOverridesLocais,
+      );
       current = {
         ...remoto,
         alocacoesVibra: alocacoesMescladas,
         abastecimentosManuais: abastMesclados,
+        partnerOverridesVibra: partnerOverridesMesclados,
       };
-      const remotoSerial = JSON.stringify(remoto.alocacoesVibra ?? []);
-      const mescladoSerial = JSON.stringify(alocacoesMescladas);
+      const remotoSerial = JSON.stringify({
+        alocacoes: remoto.alocacoesVibra ?? [],
+        overrides: remoto.partnerOverridesVibra ?? [],
+      });
+      const mescladoSerial = JSON.stringify({
+        alocacoes: alocacoesMescladas,
+        overrides: partnerOverridesMesclados,
+      });
       if (mescladoSerial !== remotoSerial) {
         await gravarOperacao(current);
       }
       salvarAlocacoesLocais(alocacoesMescladas);
       salvarAbastecimentosManuaisLocais(abastMesclados);
+      salvarPartnerOverridesVibraLocais(partnerOverridesMesclados);
     } else {
       current = {
         ...INITIAL_BASE,
         alocacoesVibra: alocacoesLocais,
         abastecimentosManuais: abastManuaisLocais,
+        partnerOverridesVibra: partnerOverridesLocais,
       };
       salvarAlocacoesLocais(alocacoesLocais);
       salvarAbastecimentosManuaisLocais(abastManuaisLocais);
+      salvarPartnerOverridesVibraLocais(partnerOverridesLocais);
       await gravarOperacao(current);
     }
 
@@ -393,6 +468,7 @@ export async function hidratarBanco(): Promise<void> {
       }
       salvarAlocacoesLocais(current.alocacoesVibra ?? []);
       salvarAbastecimentosManuaisLocais(current.abastecimentosManuais ?? []);
+      salvarPartnerOverridesVibraLocais(current.partnerOverridesVibra ?? []);
       await gravarOperacao(current);
     }
 
@@ -412,6 +488,7 @@ export function restaurarDemonstracao(): void {
     window.localStorage.removeItem(STORAGE_KEY);
     window.localStorage.removeItem(ALOCACOES_VIBRA_KEY);
     window.localStorage.removeItem(ABASTECIMENTOS_MANUAIS_KEY);
+    window.localStorage.removeItem(PARTNER_OVERRIDES_VIBRA_KEY);
     window.localStorage.setItem(SEED_KEY, SEED_OPERACAO);
   }
   hidratado = true;

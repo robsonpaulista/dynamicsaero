@@ -646,6 +646,8 @@ export type ConferenciaVibraTrecho = {
   litros: number;
   partnerId: string;
   rateioParticipacao: boolean;
+  /** Sócio corrigido manualmente na aba Vibra (não altera o itinerário). */
+  partnerEditado: boolean;
   /** Trecho em dia diferente do abastecimento (janela vizinha). */
   diaVizinho: boolean;
   /** Diferença em dias vs data do abastecimento (negativo = antes). */
@@ -676,6 +678,8 @@ export type ConferenciaVibraLinha = {
   aircraftId: string;
   partnerId: string;
   rateioParticipacao: boolean;
+  /** Sócio corrigido manualmente na aba Vibra (não altera o itinerário). */
+  partnerEditado: boolean;
   route: string;
   fromIcao: string;
   toIcao: string;
@@ -963,6 +967,9 @@ function encadearTrechosDoDia<T extends TrechoComIcao>(trechos: T[]): T[] {
 }
 
 function listarTrechosVibra(aircraftFilter: string): TrechoComIcao[] {
+  const overrides = new Map(
+    (getBase().partnerOverridesVibra ?? []).map((item) => [item.legId, item.partnerId]),
+  );
   const trechos: TrechoComIcao[] = [];
   for (const trip of getBase().itineraries) {
     if (trip.status === "cancelado") continue;
@@ -971,6 +978,8 @@ function listarTrechosVibra(aircraftFilter: string): TrechoComIcao[] {
       if (!postingConsomeCombustivel(leg, trip)) continue;
       const litros = litrosConsumidosTrecho(trip.aircraftId, leg.blockHours);
       if (!(leg.blockHours > 0) && !(litros > 0)) continue;
+      const partnerOverride = overrides.get(leg.id);
+      const partnerEditado = Boolean(partnerOverride);
       trechos.push({
         itineraryId: trip.id,
         legId: leg.id,
@@ -978,8 +987,11 @@ function listarTrechosVibra(aircraftFilter: string): TrechoComIcao[] {
         date: leg.date,
         blockHours: leg.blockHours,
         litros,
-        partnerId: trip.requestedBy,
-        rateioParticipacao: allocationDoVoo(trip) === "participacao",
+        partnerId: partnerOverride ?? trip.requestedBy,
+        rateioParticipacao: partnerEditado
+          ? false
+          : allocationDoVoo(trip) === "participacao",
+        partnerEditado,
         diaVizinho: false,
         deltaDias: 0,
         eloFora: false,
@@ -1203,6 +1215,7 @@ export function conferenciaVibraPorDataDoc(
       litros: trecho.litros,
       partnerId: trecho.partnerId,
       rateioParticipacao: trecho.rateioParticipacao,
+      partnerEditado: trecho.partnerEditado,
       diaVizinho: delta !== 0,
       deltaDias: delta,
       eloFora: !(trecho.fromIcao === abast.icao || trecho.toIcao === abast.icao),
@@ -1326,6 +1339,7 @@ export function conferenciaVibraPorDataDoc(
         aircraftId: acId,
         partnerId: base.partnerId,
         rateioParticipacao: base.rateioParticipacao,
+        partnerEditado: base.partnerEditado,
         route: base.route,
         fromIcao: base.fromIcao,
         toIcao: base.toIcao,
@@ -1370,6 +1384,7 @@ export function conferenciaVibraPorDataDoc(
       aircraftId: acId,
       partnerId: base.partnerId,
       rateioParticipacao: base.rateioParticipacao,
+      partnerEditado: base.partnerEditado,
       route: base.route,
       fromIcao: base.fromIcao,
       toIcao: base.toIcao,

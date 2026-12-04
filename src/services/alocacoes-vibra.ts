@@ -254,3 +254,25 @@ export function desfazerAlocacaoNotaVibra(abastecimentoId: string): void {
     ),
   }));
 }
+
+/**
+ * Define o sócio efetivo do trecho na conferência Vibra.
+ * Passar `null` remove a correção e volta ao solicitante do itinerário.
+ */
+export function definirPartnerOverrideVibra(
+  legId: string,
+  partnerId: string | null,
+): void {
+  const id = legId.trim();
+  if (!id) return;
+  const socio = partnerId?.trim() || null;
+  updateBase((base) => {
+    const restantes = (base.partnerOverridesVibra ?? []).filter((item) => item.legId !== id);
+    return {
+      ...base,
+      partnerOverridesVibra: socio
+        ? [...restantes, { legId: id, partnerId: socio }]
+        : restantes,
+    };
+  });
+}

@@ -349,6 +349,15 @@ export type AlocacaoVibra = {
   abastecimentoId: string;
 };
 
+/**
+ * Correção manual do sócio na conferência Vibra (por trecho).
+ * Não altera o itinerário — só o rateio/totais da aba Abastecimentos.
+ */
+export type PartnerOverrideVibra = {
+  legId: string;
+  partnerId: string;
+};
+
 /** Abastecimento incluído manualmente na conferência Vibra. */
 export type AbastecimentoManual = {
   id: string;

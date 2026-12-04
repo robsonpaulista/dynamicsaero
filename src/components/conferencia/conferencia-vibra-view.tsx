@@ -1,6 +1,15 @@
 "use client";
 
-import { ArrowDown, ArrowUp, ArrowUpDown, Plus, X } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  FileX2,
+  Plus,
+  Undo2,
+  Waypoints,
+  X,
+} from "lucide-react";
 import Link from "next/link";
 import { useEffect, useId, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { ModalNovoAbastecimento } from "@/components/conferencia/modal-novo-abastecimento";
@@ -8,7 +17,6 @@ import { AcoesRelatorio } from "@/components/relatorios/acoes-relatorio";
 import { FiltrosOperacao } from "@/components/shell/filtros-operacao";
 import {
   PageStack,
-  PilulaSocio,
   TableWrap,
   tableClass,
   tdClass,
@@ -23,6 +31,7 @@ import { cn, formatBRL, formatDate, formatHours } from "@/lib/format";
 import { corDoSocio } from "@/lib/labels";
 import {
   alocarTrechosVibra,
+  definirPartnerOverrideVibra,
   desfazerAlocacaoNotaVibra,
   desfazerAlocacaoTrechoVibra,
   limparAlocacoesVibraTrechos,
@@ -35,7 +44,7 @@ import {
   type ConferenciaVibraLinha,
   type NotaVibraProxima,
 } from "@/services/conferencia";
-import { getAircraft, monthsLabel, partnerShort } from "@/services/operacao";
+import { getAircraft, listPartners, monthsLabel, partnerShort } from "@/services/operacao";
 import { relatorioConferenciaVibra } from "@/services/relatorios-conferencia";
 
 type Coluna =
@@ -57,6 +66,38 @@ function formatLitros(value: number): string {
   return `${new Intl.NumberFormat("pt-BR", {
     maximumFractionDigits: 1,
   }).format(value)} L`;
+}
+
+/** Trecho/voo: abre a NF associada quando houver anexo; senão, vai ao itinerário. */
+function LinkRegistroVoo({
+  linha,
+  className,
+}: {
+  linha: ConferenciaVibraLinha;
+  className?: string;
+}) {
+  if (linha.anexoUrl) {
+    return (
+      <a
+        href={linha.anexoUrl}
+        target="_blank"
+        rel="noreferrer"
+        title={
+          linha.referencia
+            ? `Abrir NF Ref. ${linha.referencia}`
+            : "Abrir nota fiscal associada"
+        }
+        className={className}
+      >
+        {linha.route}
+      </a>
+    );
+  }
+  return (
+    <Link href={`/itinerarios/${linha.itineraryId}`} className={className}>
+      {linha.route}
+    </Link>
+  );
 }
 
 function formatPrecoLitro(value: number | null): string {
@@ -89,6 +130,51 @@ function compararNumero(
 function rotuloSocio(linha: ConferenciaVibraLinha): string {
   return linha.rateioParticipacao ? "Participação" : partnerShort(linha.partnerId);
 }
+
+function SelectSocioVibra({ linha }: { linha: ConferenciaVibraLinha }) {
+  const socios = listPartners();
+  const valor = linha.rateioParticipacao && !linha.partnerEditado ? "" : linha.partnerId;
+  const cor = !linha.rateioParticipacao ? corDoSocio(linha.partnerId) : undefined;
+
+  return (
+    <select
+      aria-label={`Sócio do trecho ${linha.route}`}
+      title={
+        linha.partnerEditado
+          ? "Sócio corrigido nesta conferência (não altera o itinerário)"
+          : "Alterar o sócio deste trecho na conferência Vibra"
+      }
+      value={valor}
+      onChange={(evento) => {
+        const escolhido = evento.target.value.trim();
+        definirPartnerOverrideVibra(linha.legId, escolhido || null);
+      }}
+      className={cn(
+        "h-7 max-w-[8.5rem] cursor-pointer rounded-full border bg-white px-2 text-[12px] font-bold outline-none transition focus:border-[#C4A77D]",
+        linha.partnerEditado
+          ? "border-[#C4A77D] text-[#101820] shadow-[inset_0_0_0_1px_rgba(196,167,125,0.35)]"
+          : "border-[#E5E7EB] text-[#101820]",
+      )}
+      style={cor ? { color: cor } : undefined}
+    >
+      <option value="">
+        {linha.partnerEditado
+          ? "Voltar ao itinerário"
+          : linha.rateioParticipacao
+            ? "Participação"
+            : "Sócio do itinerário"}
+      </option>
+      {socios.map((socio) => (
+        <option key={socio.id} value={socio.id}>
+          {partnerShort(socio.id)}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+const botaoIconeClass =
+  "inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-transparent text-tse-muted transition hover:border-[#E5E7EB] hover:bg-[#F5F6F8] hover:text-[#101820]";
 
 function ordenarLinhas(itens: ConferenciaVibraLinha[], ordenacao: Ordenacao): ConferenciaVibraLinha[] {
   const { coluna, ordem } = ordenacao;
@@ -173,35 +259,6 @@ function rotuloStatusLinha(status: ConferenciaVibraLinha["status"]): string {
   return "Alocado";
 }
 
-function BadgeStatus({ status }: { status: ConferenciaVibraLinha["status"] }) {
-  if (status === "sem_abast") {
-    return (
-      <span className="inline-flex rounded-md bg-[#F7F8F9] px-2 py-0.5 text-[11px] font-bold text-tse-muted">
-        Sem abast.
-      </span>
-    );
-  }
-  if (status === "atencao") {
-    return (
-      <span className="inline-flex rounded-md bg-[#FFF7ED] px-2 py-0.5 text-[11px] font-bold text-[#C2410C]">
-        Atenção
-      </span>
-    );
-  }
-  if (status === "vizinho") {
-    return (
-      <span className="inline-flex rounded-md bg-[#EFF6FF] px-2 py-0.5 text-[11px] font-bold text-[#1D4ED8]">
-        Outro dia
-      </span>
-    );
-  }
-  return (
-    <span className="inline-flex rounded-md bg-[#ECFDF3] px-2 py-0.5 text-[11px] font-bold text-[#15803D]">
-      Alocado
-    </span>
-  );
-}
-
 function hintValorNf(linha: ConferenciaVibraLinha): string | undefined {
   if (linha.amount == null) return undefined;
   const partes: string[] = [];
@@ -209,13 +266,6 @@ function hintValorNf(linha: ConferenciaVibraLinha): string | undefined {
   if (preco !== "—") partes.push(preco);
   if (linha.notaNumero) partes.push(`NF ${linha.notaNumero}`);
   return partes.length > 0 ? partes.join(" · ") : undefined;
-}
-
-function textoChecagemResumo(linha: ConferenciaVibraLinha): string | null {
-  if (linha.saldoAposTrecho == null) return null;
-  return linha.saldoAposTrecho > 1
-    ? `Sobram ${formatLitros(linha.saldoAposTrecho)} na NF`
-    : "NF sem saldo após este trecho";
 }
 
 function hintChecagem(linha: ConferenciaVibraLinha): string | undefined {
@@ -280,7 +330,7 @@ export function ConferenciaVibraView() {
 
   const dados = useMemo(
     () => conferenciaVibraManual(months, aircraftId),
-    [months, aircraftId, base.alocacoesVibra, base.abastecimentosManuais],
+    [months, aircraftId, base.alocacoesVibra, base.abastecimentosManuais, base.partnerOverridesVibra],
   );
 
   const linhasFiltradas = useMemo(() => {
@@ -297,6 +347,32 @@ export function ConferenciaVibraView() {
     [linhasFiltradas, ordenacao],
   );
 
+  /**
+   * Totais do rodapé/lista alinhados ao filtro atual.
+   * Com sócio selecionado (e não no filtro "sem NF"), usa o rateio do card do sócio.
+   * Caso contrário, soma cada NF só uma vez entre as linhas filtradas.
+   */
+  const totaisFiltrados = useMemo(() => {
+    if (filtroSocio && filtroAbast !== "sem") {
+      const item = dados.porSolicitante.find((socio) => socio.partnerId === filtroSocio);
+      if (item) {
+        return { litros: item.litros, valor: item.combustivel };
+      }
+    }
+
+    const vistos = new Set<string>();
+    let litros = 0;
+    let valor = 0;
+    for (const linha of linhasFiltradas) {
+      if (!linha.abastecimentoId) continue;
+      if (vistos.has(linha.abastecimentoId)) continue;
+      vistos.add(linha.abastecimentoId);
+      litros += linha.litrosAbast ?? 0;
+      valor += linha.amount ?? 0;
+    }
+    return { litros, valor: Math.round(valor * 100) / 100 };
+  }, [dados.porSolicitante, filtroAbast, filtroSocio, linhasFiltradas]);
+
   const legIdsSelecionados = useMemo(() => [...selecionados], [selecionados]);
 
   const notasProximas = useMemo(
@@ -304,7 +380,14 @@ export function ConferenciaVibraView() {
       legIdsSelecionados.length > 0
         ? notasProximasVibra(months, aircraftId, legIdsSelecionados)
         : [],
-    [months, aircraftId, legIdsSelecionados, base.alocacoesVibra, base.abastecimentosManuais],
+    [
+      months,
+      aircraftId,
+      legIdsSelecionados,
+      base.alocacoesVibra,
+      base.abastecimentosManuais,
+      base.partnerOverridesVibra,
+    ],
   );
 
   const litrosSelecionados = useMemo(
@@ -609,13 +692,12 @@ export function ConferenciaVibraView() {
                 Selecionar todos ({linhas.length})
               </label>
               <span className="text-[12px] font-semibold tabular-nums text-tse-text">
-                {formatLitros(dados.totalLitros)} · {formatBRL(dados.totalValor)}
+                {formatLitros(totaisFiltrados.litros)} · {formatBRL(totaisFiltrados.valor)}
               </span>
             </div>
 
             {linhas.map((linha) => {
               const marcada = selecionados.has(linha.legId);
-              const checagemResumo = textoChecagemResumo(linha);
               return (
                 <article
                   key={linha.key}
@@ -634,12 +716,10 @@ export function ConferenciaVibraView() {
                         className="mt-1 size-4 accent-[#C4A77D]"
                       />
                       <div className="min-w-0">
-                        <Link
-                          href={`/itinerarios/${linha.itineraryId}`}
+                        <LinkRegistroVoo
+                          linha={linha}
                           className="block text-[14px] leading-snug font-bold text-[#101820] hover:underline"
-                        >
-                          {linha.route}
-                        </Link>
+                        />
                         <p className="mt-0.5 text-[12px] text-tse-muted tabular-nums">
                           {formatDate(linha.date)}
                           {linha.blockHours > 0 ? ` · ${formatHours(linha.blockHours)}` : ""}
@@ -660,15 +740,7 @@ export function ConferenciaVibraView() {
 
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#F1F2F5] pt-3">
                     <div className="flex flex-wrap items-center gap-2">
-                      {linha.rateioParticipacao ? (
-                        <PilulaSocio title="Traslado · rateio entre todos os sócios">
-                          {rotuloSocio(linha)}
-                        </PilulaSocio>
-                      ) : (
-                        <PilulaSocio partnerId={linha.partnerId}>
-                          {rotuloSocio(linha)}
-                        </PilulaSocio>
-                      )}
+                      <SelectSocioVibra linha={linha} />
                       {linha.referencia ? (
                         linha.anexoUrl ? (
                           <a
@@ -700,28 +772,38 @@ export function ConferenciaVibraView() {
                     ) : null}
                   </div>
 
-                  <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                    <span className="text-tse-muted">
-                      {checagemResumo ?? rotuloStatusLinha(linha.status)}
-                    </span>
-                    <div className="flex items-center gap-3">
+                  <div className="mt-2.5 flex items-center justify-end gap-1">
+                    <button
+                      type="button"
+                      onClick={() => selecionarSaida(linha.legId)}
+                      className={botaoIconeClass}
+                      title="Selecionar saída contínua do dia"
+                      aria-label="Selecionar saída contínua do dia"
+                    >
+                      <Waypoints className="size-3.5" aria-hidden />
+                    </button>
+                    {linha.referencia ? (
                       <button
                         type="button"
-                        onClick={() => selecionarSaida(linha.legId)}
-                        className="font-semibold text-[#1D4ED8] hover:underline"
+                        onClick={() => desfazerTrecho(linha.legId)}
+                        className={botaoIconeClass}
+                        title="Desfazer trecho"
+                        aria-label="Desfazer trecho"
                       >
-                        Selecionar saída
+                        <Undo2 className="size-3.5" aria-hidden />
                       </button>
-                      {linha.referencia ? (
-                        <button
-                          type="button"
-                          onClick={() => desfazerTrecho(linha.legId)}
-                          className="font-semibold text-[#8B5E3C] hover:underline"
-                        >
-                          Desfazer
-                        </button>
-                      ) : null}
-                    </div>
+                    ) : null}
+                    {linha.abastecimentoId && linha.primeiroDoGrupo ? (
+                      <button
+                        type="button"
+                        onClick={() => desfazerNotaInteira(linha.abastecimentoId!)}
+                        className={botaoIconeClass}
+                        title="Desfazer NF inteira"
+                        aria-label="Desfazer NF inteira"
+                      >
+                        <FileX2 className="size-3.5" aria-hidden />
+                      </button>
+                    ) : null}
                   </div>
                 </article>
               );
@@ -731,7 +813,7 @@ export function ConferenciaVibraView() {
           {/* Desktop: tabela completa */}
           <div className="hidden md:block">
             <TableWrap>
-              <table className={`${tableClass} min-w-[1280px]`}>
+              <table className={`${tableClass} min-w-[1100px]`}>
             <thead className={theadClass}>
               <tr>
                 <th className={thClass}>
@@ -801,24 +883,21 @@ export function ConferenciaVibraView() {
                   onOrdenar={alternarOrdenacao}
                   className="text-center"
                 >
-                  Sócio
-                </CabecalhoOrdenavel>
-                <CabecalhoOrdenavel coluna="status" atual={ordenacao} onOrdenar={alternarOrdenacao}>
-                  Checagem
+                  Resp.Vôo
                 </CabecalhoOrdenavel>
               </tr>
             </thead>
             <tbody>
               {linhas.map((linha) => {
                 const marcada = selecionados.has(linha.legId);
-                const checagemResumo = textoChecagemResumo(linha);
                 return (
                   <tr
                     key={linha.key}
                     className={cn(trClass, marcada && "bg-[#F7FAFF]")}
+                    title={hintChecagem(linha)}
                   >
-                    <td className={tdClass}>
-                      <div className="flex flex-col gap-1">
+                    <td className={`${tdClass} whitespace-nowrap`}>
+                      <div className="flex items-center gap-0.5">
                         <input
                           type="checkbox"
                           checked={marcada}
@@ -828,51 +907,54 @@ export function ConferenciaVibraView() {
                         <button
                           type="button"
                           onClick={() => selecionarSaida(linha.legId)}
-                          className="text-left text-[10px] font-semibold text-[#1D4ED8] hover:underline"
-                          title="Seleciona a saída contínua do dia (destino → origem)"
+                          className={botaoIconeClass}
+                          title="Selecionar saída contínua do dia"
+                          aria-label="Selecionar saída contínua do dia"
                         >
-                          saída
+                          <Waypoints className="size-3.5 text-[#1D4ED8]" aria-hidden />
                         </button>
                       </div>
                     </td>
-                    <td className={tdClass}>
+                    <td className={`${tdClass} whitespace-nowrap`}>
                       {linha.referencia ? (
-                        <>
+                        <div className="flex items-center gap-1.5">
                           {linha.anexoUrl ? (
                             <a
                               href={linha.anexoUrl}
                               target="_blank"
                               rel="noreferrer"
-                              className="font-semibold text-tse-olive hover:underline"
+                              className="shrink-0 font-semibold text-tse-olive hover:underline"
                             >
                               Ref. {linha.referencia}
                             </a>
                           ) : (
-                            <span className="font-semibold">Ref. {linha.referencia}</span>
+                            <span className="shrink-0 font-semibold">Ref. {linha.referencia}</span>
                           )}
-                          <p className="text-[11px] text-tse-muted">
+                          <span className="text-[11px] text-tse-muted">
                             {linha.icao}
                             {linha.abastDate ? ` · ${formatDate(linha.abastDate)}` : ""}
-                          </p>
-                          <div className="mt-1 flex flex-wrap gap-2">
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => desfazerTrecho(linha.legId)}
+                            className={botaoIconeClass}
+                            title="Desfazer trecho"
+                            aria-label="Desfazer trecho"
+                          >
+                            <Undo2 className="size-3.5" aria-hidden />
+                          </button>
+                          {linha.abastecimentoId && linha.primeiroDoGrupo ? (
                             <button
                               type="button"
-                              onClick={() => desfazerTrecho(linha.legId)}
-                              className="text-[11px] font-semibold text-[#8B5E3C] hover:underline"
+                              onClick={() => desfazerNotaInteira(linha.abastecimentoId!)}
+                              className={botaoIconeClass}
+                              title="Desfazer NF inteira"
+                              aria-label="Desfazer NF inteira"
                             >
-                              Desfazer trecho
+                              <FileX2 className="size-3.5" aria-hidden />
                             </button>
-                            {linha.abastecimentoId && linha.primeiroDoGrupo ? (
-                              <button
-                                type="button"
-                                onClick={() => desfazerNotaInteira(linha.abastecimentoId!)}
-                                className="text-[11px] font-semibold text-[#8B5E3C] hover:underline"
-                              >
-                                Desfazer NF
-                              </button>
-                            ) : null}
-                          </div>
-                        </>
+                          ) : null}
+                        </div>
                       ) : (
                         <span className="text-tse-muted">—</span>
                       )}
@@ -888,11 +970,11 @@ export function ConferenciaVibraView() {
                     </td>
                     <td className={`${tdClass} text-center`}>
                       {linha.abastecimentoId != null ? (
-                        <span className="inline-flex rounded-md bg-[#ECFDF3] px-2 py-0.5 text-[11px] font-bold text-[#15803D]">
+                        <span className="inline-flex rounded-full bg-[#ECFDF3] px-2 py-0.5 text-[11px] font-bold text-[#15803D]">
                           Sim
                         </span>
                       ) : (
-                        <span className="inline-flex rounded-md bg-[#F7F8F9] px-2 py-0.5 text-[11px] font-bold text-tse-muted">
+                        <span className="inline-flex rounded-full bg-[#F7F8F9] px-2 py-0.5 text-[11px] font-bold text-tse-muted">
                           Não
                         </span>
                       )}
@@ -900,13 +982,11 @@ export function ConferenciaVibraView() {
                     <td className={`${tdClass} whitespace-nowrap tabular-nums`}>
                       {formatDate(linha.date)}
                     </td>
-                    <td className={`${tdClass} min-w-[220px]`}>
-                      <Link
-                        href={`/itinerarios/${linha.itineraryId}`}
+                    <td className={`${tdClass} max-w-[240px] truncate`}>
+                      <LinkRegistroVoo
+                        linha={linha}
                         className="font-semibold text-tse-text hover:underline"
-                      >
-                        {linha.route}
-                      </Link>
+                      />
                     </td>
                     <td className={`${tdClass} text-right tabular-nums`}>
                       {linha.blockHours > 0 ? formatHours(linha.blockHours) : "—"}
@@ -915,22 +995,7 @@ export function ConferenciaVibraView() {
                       {linha.litrosCalc > 0 ? formatLitros(linha.litrosCalc) : "—"}
                     </td>
                     <td className={`${tdClass} text-center`}>
-                      {linha.rateioParticipacao ? (
-                        <PilulaSocio title="Traslado · rateio entre todos os sócios">
-                          {rotuloSocio(linha)}
-                        </PilulaSocio>
-                      ) : (
-                        <PilulaSocio partnerId={linha.partnerId}>{rotuloSocio(linha)}</PilulaSocio>
-                      )}
-                    </td>
-                    <td className={tdClass} title={hintChecagem(linha)}>
-                      {checagemResumo ? (
-                        <span className="text-[12px] tabular-nums text-tse-muted">
-                          {checagemResumo}
-                        </span>
-                      ) : (
-                        <BadgeStatus status={linha.status} />
-                      )}
+                      <SelectSocioVibra linha={linha} />
                     </td>
                   </tr>
                 );
@@ -943,12 +1008,12 @@ export function ConferenciaVibraView() {
                   {socioFiltro ? ` · ${socioFiltro}` : ""}
                 </td>
                 <td className={`${tdClass} text-right font-bold tabular-nums`}>
-                  {formatLitros(dados.totalLitros)}
+                  {formatLitros(totaisFiltrados.litros)}
                 </td>
                 <td className={`${tdClass} text-right font-bold tabular-nums`}>
-                  {formatBRL(dados.totalValor)}
+                  {formatBRL(totaisFiltrados.valor)}
                 </td>
-                <td className={tdClass} colSpan={7} />
+                <td className={tdClass} colSpan={6} />
               </tr>
             </tfoot>
           </table>
