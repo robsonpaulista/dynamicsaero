@@ -4,7 +4,6 @@ import type {
   ConferenciaPrestacao,
   ConferenciaVibraLinha,
   ConferenciaVibraPorData,
-  ConferenciaVibraStatus,
 } from "@/services/conferencia";
 import {
   getAircraft,
@@ -53,21 +52,6 @@ function rotuloParticipacao(aircraftId: string): string {
   const nomes =
     getAircraft(aircraftId)?.ownership.map((item) => partnerShort(item.partnerId)) ?? [];
   return nomes.length > 0 ? nomes.join("/") : "TODOS";
-}
-
-function rotuloStatus(status: ConferenciaVibraStatus): string {
-  switch (status) {
-    case "sem_voo":
-      return "Sem voo";
-    case "sem_abast":
-      return "Sem abast.";
-    case "vizinho":
-      return "Outro dia";
-    case "atencao":
-      return "Atenção";
-    default:
-      return "Alocado";
-  }
 }
 
 function notasFatias(notas: ConferenciaLinha["combNotas"]): string {
@@ -133,12 +117,13 @@ export function relatorioConferenciaVibra(
       "Local",
       "Litros NF",
       "Valor NF",
+      "Abastecido?",
+      "Sóc.Abast.",
       "Data voo",
       "Trecho",
       "Tempo",
       "Consumo previsto",
-      "Sócio",
-      "Checagem",
+      "Resp.Vôo",
     ],
     linhas: [
       ...linhas.map((linha) => [
@@ -146,18 +131,20 @@ export function relatorioConferenciaVibra(
         linha.icao ?? "—",
         linha.litrosAbast != null ? formatLitros(linha.litrosAbast) : "—",
         linha.amount != null ? linha.amount : "—",
+        linha.abastecimentoId != null ? "Sim" : "Não",
+        linha.abastPartnerId ? partnerShort(linha.abastPartnerId) : "—",
         linha.date,
         linha.route,
         linha.blockHours > 0 ? formatHours(linha.blockHours) : "—",
         linha.litrosCalc > 0 ? formatLitros(linha.litrosCalc) : "—",
         linha.rateioParticipacao ? "Participação" : partnerShort(linha.partnerId),
-        `${rotuloStatus(linha.status)} · ${linha.detalhe}`,
       ]),
       [
         `Total · ${linhas.length} trecho(s)`,
         null,
         formatLitros(dados.totalLitros),
         dados.totalValor,
+        null,
         null,
         null,
         null,
@@ -174,31 +161,42 @@ export function relatorioConferenciaVibra(
       "fim",
       "inicio",
       "inicio",
-      "fim",
-      "fim",
       "inicio",
+      "inicio",
+      "fim",
+      "fim",
       "inicio",
     ],
-    larguras: [14, 10, 12, 14, 12, 28, 10, 14, 12, 24],
+    larguras: [14, 10, 12, 14, 12, 12, 12, 26, 10, 14, 12],
   };
 
   const porSocio: Planilha = {
     nome: "Por socio",
-    titulo: "Totais por sócio · litros e valor da NF rateados pelos trechos",
+    titulo: "Totais por sócio · litros de abastecimento e de rateio",
     notas: notasCab,
     colunas: ["Sócio", "Trechos", "Abastecimentos", "Litros NF", "R$/L médio", "Total"],
-    linhas: dados.porSolicitante.map((item) => [
-      partnerShort(item.partnerId),
-      item.trechos,
-      item.abastecimentos,
-      formatLitros(item.litros),
-      item.precoLitroMedio != null
-        ? Number(item.precoLitroMedio.toFixed(2))
-        : "—",
-      item.combustivel,
-    ]),
-    alinhamento: ["inicio", "fim", "fim", "fim", "fim", "fim"],
-    larguras: [24, 12, 16, 14, 14, 20],
+    linhas: dados.porSolicitante.map((item) => {
+      const rateio = item.handoffLitros;
+      const abastecimento = Math.max(0, item.litros - rateio);
+      const litros =
+        rateio > 0 && abastecimento > 0
+          ? `${formatLitros(abastecimento)} de abastecimento + ${formatLitros(rateio)} de rateio`
+          : rateio > 0
+            ? `${formatLitros(rateio)} de rateio`
+            : formatLitros(item.litros);
+      return [
+        partnerShort(item.partnerId),
+        item.trechos,
+        item.abastecimentos,
+        litros,
+        item.precoLitroMedio != null
+          ? Number(item.precoLitroMedio.toFixed(2))
+          : "—",
+        item.combustivel,
+      ];
+    }),
+    alinhamento: ["inicio", "fim", "fim", "inicio", "fim", "fim"],
+    larguras: [20, 10, 14, 36, 12, 16],
   };
 
   return {

@@ -32,7 +32,9 @@ import type {
   AlocacaoVibra,
   Partner,
   PartnerOverrideVibra,
+  RateioTrechoVibra,
   Rota,
+  SocioAbastecimentoVibra,
 } from "@/types/operacao";
 
 /** Mesmo valor usado no rateio histórico de combustível (PS-JSA · 74 gal/h). */
@@ -59,6 +61,10 @@ export type BaseDados = {
   abastecimentosManuais: AbastecimentoManual[];
   /** Correção manual do sócio por trecho na conferência Vibra. */
   partnerOverridesVibra: PartnerOverrideVibra[];
+  /** Sócio atribuído ao comprovante/NF Vibra. */
+  sociosAbastecimentoVibra: SocioAbastecimentoVibra[];
+  /** Pernas marcadas para rateio (fatia da NF ao Resp.Vôo). */
+  rateiosTrechoVibra: RateioTrechoVibra[];
 };
 
 export const INITIAL_BASE: BaseDados = {
@@ -78,6 +84,8 @@ export const INITIAL_BASE: BaseDados = {
   alocacoesVibra: [],
   abastecimentosManuais: [],
   partnerOverridesVibra: [],
+  sociosAbastecimentoVibra: [],
+  rateiosTrechoVibra: [],
 };
 
 const STORAGE_KEY = "dynamics-aero-dados-v1";
@@ -85,6 +93,8 @@ const SEED_KEY = "dynamics-aero-seed-v1";
 const ALOCACOES_VIBRA_KEY = "dynamics-aero-alocacoes-vibra-v1";
 const ABASTECIMENTOS_MANUAIS_KEY = "dynamics-aero-abastecimentos-manuais-v1";
 const PARTNER_OVERRIDES_VIBRA_KEY = "dynamics-aero-partner-overrides-vibra-v1";
+const SOCIOS_ABASTECIMENTO_VIBRA_KEY = "dynamics-aero-socios-abastecimento-vibra-v1";
+const RATEIOS_TRECHO_VIBRA_KEY = "dynamics-aero-rateios-trecho-vibra-v1";
 
 let current: BaseDados = INITIAL_BASE;
 let hidratado = false;
@@ -125,14 +135,56 @@ function lerAlocacoesLocais(): AlocacaoVibra[] {
   }
 }
 
+/**
+ * Mescla alocações remotas (primário) com locais (secundário).
+ * Se a mesma NF aponta para pernas disjuntas no remoto vs local
+ * (ex.: NF movida no servidor), prevalece o remoto — evita duplicar a NF
+ * na perna antiga e na nova.
+ */
 function mesclarAlocacoes(
   primario: AlocacaoVibra[] | undefined,
   secundario: AlocacaoVibra[] | undefined,
 ): AlocacaoVibra[] {
-  const mapa = new Map<string, AlocacaoVibra>();
-  for (const item of secundario ?? []) mapa.set(item.legId, item);
-  for (const item of primario ?? []) mapa.set(item.legId, item);
-  return [...mapa.values()];
+  const remoto = primario ?? [];
+  const local = secundario ?? [];
+  const porAbast = (itens: AlocacaoVibra[]) => {
+    const mapa = new Map<string, AlocacaoVibra[]>();
+    for (const item of itens) {
+      const lista = mapa.get(item.abastecimentoId) ?? [];
+      lista.push(item);
+      mapa.set(item.abastecimentoId, lista);
+    }
+    return mapa;
+  };
+  const remotoPorAbast = porAbast(remoto);
+  const localPorAbast = porAbast(local);
+  const ids = new Set([...remotoPorAbast.keys(), ...localPorAbast.keys()]);
+  const saida: AlocacaoVibra[] = [];
+
+  for (const abastecimentoId of ids) {
+    const r = remotoPorAbast.get(abastecimentoId) ?? [];
+    const l = localPorAbast.get(abastecimentoId) ?? [];
+    if (r.length === 0) {
+      saida.push(...l);
+      continue;
+    }
+    if (l.length === 0) {
+      saida.push(...r);
+      continue;
+    }
+    const legsRemoto = new Set(r.map((item) => item.legId));
+    const overlap = l.some((item) => legsRemoto.has(item.legId));
+    if (!overlap) {
+      // NF reposicionada no servidor: descarta pernas locais antigas.
+      saida.push(...r);
+      continue;
+    }
+    const mapa = new Map<string, AlocacaoVibra>();
+    for (const item of r) mapa.set(item.legId, item);
+    for (const item of l) mapa.set(item.legId, item);
+    saida.push(...mapa.values());
+  }
+  return saida;
 }
 
 function normalizarAbastecimentoManual(item: unknown): AbastecimentoManual | null {
@@ -250,6 +302,100 @@ function mesclarPartnerOverridesVibra(
   return [...mapa.values()];
 }
 
+function normalizarSocioAbastecimentoVibra(item: unknown): SocioAbastecimentoVibra | null {
+  if (typeof item !== "object" || item === null) return null;
+  const registro = item as Record<string, unknown>;
+  const abastecimentoId = String(registro.abastecimentoId ?? "").trim();
+  const partnerId = String(registro.partnerId ?? "").trim();
+  if (!abastecimentoId || !partnerId) return null;
+  const litrosBruto = registro.litrosProprios;
+  const litrosProprios =
+    typeof litrosBruto === "number" && Number.isFinite(litrosBruto) && litrosBruto >= 0
+      ? litrosBruto
+      : litrosBruto == null || litrosBruto === ""
+        ? null
+        : Number.isFinite(Number(litrosBruto)) && Number(litrosBruto) >= 0
+          ? Number(litrosBruto)
+          : null;
+  return { abastecimentoId, partnerId, litrosProprios };
+}
+
+function salvarSociosAbastecimentoVibraLocais(itens: SocioAbastecimentoVibra[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(SOCIOS_ABASTECIMENTO_VIBRA_KEY, JSON.stringify(itens));
+  } catch {
+    // ignore quota / private mode
+  }
+}
+
+function lerSociosAbastecimentoVibraLocais(): SocioAbastecimentoVibra[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const bruto = window.localStorage.getItem(SOCIOS_ABASTECIMENTO_VIBRA_KEY);
+    if (!bruto) return [];
+    const parsed: unknown = JSON.parse(bruto);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .map(normalizarSocioAbastecimentoVibra)
+      .filter((item): item is SocioAbastecimentoVibra => item != null);
+  } catch {
+    return [];
+  }
+}
+
+function mesclarSociosAbastecimentoVibra(
+  primario: SocioAbastecimentoVibra[] | undefined,
+  secundario: SocioAbastecimentoVibra[] | undefined,
+): SocioAbastecimentoVibra[] {
+  const mapa = new Map<string, SocioAbastecimentoVibra>();
+  for (const item of secundario ?? []) mapa.set(item.abastecimentoId, item);
+  for (const item of primario ?? []) mapa.set(item.abastecimentoId, item);
+  return [...mapa.values()];
+}
+
+function normalizarRateioTrechoVibra(item: unknown): RateioTrechoVibra | null {
+  if (typeof item !== "object" || item === null) return null;
+  const registro = item as Record<string, unknown>;
+  const legId = String(registro.legId ?? "").trim();
+  if (!legId) return null;
+  return { legId };
+}
+
+function salvarRateiosTrechoVibraLocais(itens: RateioTrechoVibra[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(RATEIOS_TRECHO_VIBRA_KEY, JSON.stringify(itens));
+  } catch {
+    // ignore quota / private mode
+  }
+}
+
+function lerRateiosTrechoVibraLocais(): RateioTrechoVibra[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const bruto = window.localStorage.getItem(RATEIOS_TRECHO_VIBRA_KEY);
+    if (!bruto) return [];
+    const parsed: unknown = JSON.parse(bruto);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .map(normalizarRateioTrechoVibra)
+      .filter((item): item is RateioTrechoVibra => item != null);
+  } catch {
+    return [];
+  }
+}
+
+function mesclarRateiosTrechoVibra(
+  primario: RateioTrechoVibra[] | undefined,
+  secundario: RateioTrechoVibra[] | undefined,
+): RateioTrechoVibra[] {
+  const mapa = new Map<string, RateioTrechoVibra>();
+  for (const item of secundario ?? []) mapa.set(item.legId, item);
+  for (const item of primario ?? []) mapa.set(item.legId, item);
+  return [...mapa.values()];
+}
+
 export function getPronto(): boolean {
   return hidratado;
 }
@@ -285,6 +431,8 @@ function persistir(next: BaseDados): void {
   salvarAlocacoesLocais(next.alocacoesVibra ?? []);
   salvarAbastecimentosManuaisLocais(next.abastecimentosManuais ?? []);
   salvarPartnerOverridesVibraLocais(next.partnerOverridesVibra ?? []);
+  salvarSociosAbastecimentoVibraLocais(next.sociosAbastecimentoVibra ?? []);
+  salvarRateiosTrechoVibraLocais(next.rateiosTrechoVibra ?? []);
   const marca = ++geracao;
   void gravarOperacao(next)
     .then(() => {
@@ -306,6 +454,8 @@ export function updateBase(recipe: (atual: BaseDados) => BaseDados): void {
     salvarAlocacoesLocais(current.alocacoesVibra ?? []);
     salvarAbastecimentosManuaisLocais(current.abastecimentosManuais ?? []);
     salvarPartnerOverridesVibraLocais(current.partnerOverridesVibra ?? []);
+    salvarSociosAbastecimentoVibraLocais(current.sociosAbastecimentoVibra ?? []);
+    salvarRateiosTrechoVibraLocais(current.rateiosTrechoVibra ?? []);
     emit();
     return;
   }
@@ -356,6 +506,12 @@ function lerBase(parsed: unknown): BaseDados | null {
   const partnerOverridesVibra = (asArray<unknown>(parsed.partnerOverridesVibra) ?? [])
     .map(normalizarPartnerOverrideVibra)
     .filter((item): item is PartnerOverrideVibra => item != null);
+  const sociosAbastecimentoVibra = (asArray<unknown>(parsed.sociosAbastecimentoVibra) ?? [])
+    .map(normalizarSocioAbastecimentoVibra)
+    .filter((item): item is SocioAbastecimentoVibra => item != null);
+  const rateiosTrechoVibra = (asArray<unknown>(parsed.rateiosTrechoVibra) ?? [])
+    .map(normalizarRateioTrechoVibra)
+    .filter((item): item is RateioTrechoVibra => item != null);
   if (!aircraft || !partners || !crew || !hangars || !seguros || !itineraries || !maintenance) {
     return null;
   }
@@ -376,6 +532,8 @@ function lerBase(parsed: unknown): BaseDados | null {
     alocacoesVibra,
     abastecimentosManuais,
     partnerOverridesVibra,
+    sociosAbastecimentoVibra,
+    rateiosTrechoVibra,
   };
 }
 
@@ -397,6 +555,8 @@ export async function hidratarBanco(): Promise<void> {
     const alocacoesLocais = lerAlocacoesLocais();
     const abastManuaisLocais = lerAbastecimentosManuaisLocais();
     const partnerOverridesLocais = lerPartnerOverridesVibraLocais();
+    const sociosAbastecimentoLocais = lerSociosAbastecimentoVibraLocais();
+    const rateiosTrechoLocais = lerRateiosTrechoVibraLocais();
     if (seedNovo) {
       // Novo seed de dados (itinerários etc.), mas preserva alocações manuais Vibra.
       const alocacoesPreservadas = mesclarAlocacoes(remoto?.alocacoesVibra, alocacoesLocais);
@@ -408,15 +568,27 @@ export async function hidratarBanco(): Promise<void> {
         remoto?.partnerOverridesVibra,
         partnerOverridesLocais,
       );
+      const sociosAbastecimentoPreservados = mesclarSociosAbastecimentoVibra(
+        remoto?.sociosAbastecimentoVibra,
+        sociosAbastecimentoLocais,
+      );
+      const rateiosTrechoPreservados = mesclarRateiosTrechoVibra(
+        remoto?.rateiosTrechoVibra,
+        rateiosTrechoLocais,
+      );
       current = {
         ...INITIAL_BASE,
         alocacoesVibra: alocacoesPreservadas,
         abastecimentosManuais: abastPreservados,
         partnerOverridesVibra: partnerOverridesPreservados,
+        sociosAbastecimentoVibra: sociosAbastecimentoPreservados,
+        rateiosTrechoVibra: rateiosTrechoPreservados,
       };
       salvarAlocacoesLocais(alocacoesPreservadas);
       salvarAbastecimentosManuaisLocais(abastPreservados);
       salvarPartnerOverridesVibraLocais(partnerOverridesPreservados);
+      salvarSociosAbastecimentoVibraLocais(sociosAbastecimentoPreservados);
+      salvarRateiosTrechoVibraLocais(rateiosTrechoPreservados);
       await gravarOperacao(current);
       window.localStorage.setItem(SEED_KEY, SEED_OPERACAO);
     } else if (remoto && remoto.aircraft.length > 0) {
@@ -429,19 +601,33 @@ export async function hidratarBanco(): Promise<void> {
         remoto.partnerOverridesVibra,
         partnerOverridesLocais,
       );
+      const sociosAbastecimentoMesclados = mesclarSociosAbastecimentoVibra(
+        remoto.sociosAbastecimentoVibra,
+        sociosAbastecimentoLocais,
+      );
+      const rateiosTrechoMesclados = mesclarRateiosTrechoVibra(
+        remoto.rateiosTrechoVibra,
+        rateiosTrechoLocais,
+      );
       current = {
         ...remoto,
         alocacoesVibra: alocacoesMescladas,
         abastecimentosManuais: abastMesclados,
         partnerOverridesVibra: partnerOverridesMesclados,
+        sociosAbastecimentoVibra: sociosAbastecimentoMesclados,
+        rateiosTrechoVibra: rateiosTrechoMesclados,
       };
       const remotoSerial = JSON.stringify({
         alocacoes: remoto.alocacoesVibra ?? [],
         overrides: remoto.partnerOverridesVibra ?? [],
+        sociosAbast: remoto.sociosAbastecimentoVibra ?? [],
+        rateios: remoto.rateiosTrechoVibra ?? [],
       });
       const mescladoSerial = JSON.stringify({
         alocacoes: alocacoesMescladas,
         overrides: partnerOverridesMesclados,
+        sociosAbast: sociosAbastecimentoMesclados,
+        rateios: rateiosTrechoMesclados,
       });
       if (mescladoSerial !== remotoSerial) {
         await gravarOperacao(current);
@@ -449,16 +635,22 @@ export async function hidratarBanco(): Promise<void> {
       salvarAlocacoesLocais(alocacoesMescladas);
       salvarAbastecimentosManuaisLocais(abastMesclados);
       salvarPartnerOverridesVibraLocais(partnerOverridesMesclados);
+      salvarSociosAbastecimentoVibraLocais(sociosAbastecimentoMesclados);
+      salvarRateiosTrechoVibraLocais(rateiosTrechoMesclados);
     } else {
       current = {
         ...INITIAL_BASE,
         alocacoesVibra: alocacoesLocais,
         abastecimentosManuais: abastManuaisLocais,
         partnerOverridesVibra: partnerOverridesLocais,
+        sociosAbastecimentoVibra: sociosAbastecimentoLocais,
+        rateiosTrechoVibra: rateiosTrechoLocais,
       };
       salvarAlocacoesLocais(alocacoesLocais);
       salvarAbastecimentosManuaisLocais(abastManuaisLocais);
       salvarPartnerOverridesVibraLocais(partnerOverridesLocais);
+      salvarSociosAbastecimentoVibraLocais(sociosAbastecimentoLocais);
+      salvarRateiosTrechoVibraLocais(rateiosTrechoLocais);
       await gravarOperacao(current);
     }
 
@@ -469,6 +661,8 @@ export async function hidratarBanco(): Promise<void> {
       salvarAlocacoesLocais(current.alocacoesVibra ?? []);
       salvarAbastecimentosManuaisLocais(current.abastecimentosManuais ?? []);
       salvarPartnerOverridesVibraLocais(current.partnerOverridesVibra ?? []);
+      salvarSociosAbastecimentoVibraLocais(current.sociosAbastecimentoVibra ?? []);
+      salvarRateiosTrechoVibraLocais(current.rateiosTrechoVibra ?? []);
       await gravarOperacao(current);
     }
 
@@ -489,6 +683,7 @@ export function restaurarDemonstracao(): void {
     window.localStorage.removeItem(ALOCACOES_VIBRA_KEY);
     window.localStorage.removeItem(ABASTECIMENTOS_MANUAIS_KEY);
     window.localStorage.removeItem(PARTNER_OVERRIDES_VIBRA_KEY);
+    window.localStorage.removeItem(SOCIOS_ABASTECIMENTO_VIBRA_KEY);
     window.localStorage.setItem(SEED_KEY, SEED_OPERACAO);
   }
   hidratado = true;

@@ -574,6 +574,16 @@ function cardsSociosFifo(
   });
 }
 
+function rotuloLitrosSocioPdf(item: ConferenciaVibraSolicitante): string {
+  const rateio = item.handoffLitros;
+  const abastecimento = Math.max(0, item.litros - rateio);
+  if (rateio > 0 && abastecimento > 0) {
+    return `${formatLitros(abastecimento)} abast. + ${formatLitros(rateio)} rateio`;
+  }
+  if (rateio > 0) return `${formatLitros(rateio)} de rateio`;
+  return formatLitros(item.litros);
+}
+
 function cardsSociosVibra(
   solicitantes: ConferenciaVibraSolicitante[],
 ): CardSocioPdf[] {
@@ -582,7 +592,7 @@ function cardsSociosVibra(
     trechos: item.trechos,
     total: item.combustivel,
     linhas: [
-      { label: "Litros NF", valor: formatLitros(item.litros) },
+      { label: "Litros NF", valor: rotuloLitrosSocioPdf(item) },
       { label: "R$/L medio", valor: formatPrecoLitro(item.precoLitroMedio) },
       { label: "Total", valor: formatBRL(item.combustivel), bold: true },
     ],
@@ -721,18 +731,27 @@ function garantirEspaco(
 }
 
 function blocoVibra(linha: ConferenciaVibraLinha, colunas: ColunaPdf[], doc: JsPdf): BlocoCelula[] {
-  const socioTexto = linha.rateioParticipacao
+  const respTexto = linha.rateioParticipacao
     ? "Participacao"
     : partnerShort(linha.partnerId);
-  const socioCor = linha.rateioParticipacao
+  const respCor = linha.rateioParticipacao
     ? COR.texto
     : hexRgb(corDoSocio(linha.partnerId));
-  const socioFundo = linha.rateioParticipacao
+  const respFundo = linha.rateioParticipacao
     ? COR.bg
     : hexRgb(fundoCalendarioSocio(linha.partnerId));
+  const abastSocio = linha.abastPartnerId
+    ? {
+        texto: partnerShort(linha.abastPartnerId),
+        bold: true as const,
+        cor: hexRgb(corDoSocio(linha.abastPartnerId)),
+        fundo: hexRgb(fundoCalendarioSocio(linha.abastPartnerId)),
+        pill: true as const,
+      }
+    : { texto: "-", cor: COR.muted };
   const abastecido = linha.abastecimentoId != null;
   const idxTrecho = colunas.findIndex((col) => col.titulo === "Trecho");
-  const larguraTrecho = (colunas[idxTrecho >= 0 ? idxTrecho : 5]?.largura ?? 60) - 3;
+  const larguraTrecho = (colunas[idxTrecho >= 0 ? idxTrecho : 6]?.largura ?? 60) - 3;
   const trechoLinhas = quebrar(doc, linha.route, larguraTrecho, 3).map((texto, index) => ({
     texto,
     bold: index === 0,
@@ -784,6 +803,7 @@ function blocoVibra(linha: ConferenciaVibraLinha, colunas: ColunaPdf[], doc: JsP
         },
       ],
     },
+    { linhas: [abastSocio] },
     { linhas: [{ texto: formatDate(linha.date), bold: true }] },
     { linhas: trechoLinhas.length > 0 ? trechoLinhas : [{ texto: "-", bold: true }] },
     {
@@ -799,15 +819,16 @@ function blocoVibra(linha: ConferenciaVibraLinha, colunas: ColunaPdf[], doc: JsP
           texto: linha.litrosCalc > 0 ? formatLitros(linha.litrosCalc) : "-",
           cor: COR.muted,
         },
+        ...(linha.rateioTrecho ? [{ texto: "rateio", size: 6.2, cor: COR.muted }] : []),
       ],
     },
     {
       linhas: [
         {
-          texto: socioTexto,
+          texto: respTexto,
           bold: true,
-          cor: socioCor,
-          fundo: socioFundo,
+          cor: respCor,
+          fundo: respFundo,
           pill: true,
         },
       ],
@@ -831,15 +852,16 @@ export async function baixarPdfConferenciaVibra(params: {
   const subtitulo = `${monthsLabel(months)} · ${escopo(aircraftId)} · posição em ${formatDate(HOJE)}`;
 
   const colunas: ColunaPdf[] = [
-    { titulo: "NF alocada", largura: util * 0.14 },
-    { titulo: "Litros NF", largura: util * 0.1, align: "right" },
-    { titulo: "Valor NF", largura: util * 0.12, align: "right" },
-    { titulo: "Abastecido?", largura: util * 0.09, align: "center" },
-    { titulo: "Data voo", largura: util * 0.08 },
-    { titulo: "Trecho", largura: util * 0.2 },
-    { titulo: "Tempo de Voo", largura: util * 0.09, align: "right" },
-    { titulo: "Consumo Previsto (LT)", largura: util * 0.1, align: "center" },
-    { titulo: "Socio", largura: util * 0.08, align: "center" },
+    { titulo: "NF alocada", largura: util * 0.12 },
+    { titulo: "Litros NF", largura: util * 0.08, align: "right" },
+    { titulo: "Valor NF", largura: util * 0.1, align: "right" },
+    { titulo: "Abastecido?", largura: util * 0.08, align: "center" },
+    { titulo: "Sóc.Abast.", largura: util * 0.08, align: "center" },
+    { titulo: "Data voo", largura: util * 0.07 },
+    { titulo: "Trecho", largura: util * 0.17 },
+    { titulo: "Tempo de Voo", largura: util * 0.08, align: "right" },
+    { titulo: "Consumo Previsto (LT)", largura: util * 0.09, align: "center" },
+    { titulo: "Resp.Vôo", largura: util * 0.08, align: "center" },
   ];
 
   cabecalhoPagina(doc, null, margem);
@@ -996,6 +1018,7 @@ export async function baixarPdfConferenciaVibra(params: {
         {
           linhas: [{ texto: formatBRL(valorNf), bold: true }],
         },
+        { linhas: [{ texto: "" }] },
         { linhas: [{ texto: "" }] },
         { linhas: [{ texto: "" }] },
         { linhas: [{ texto: "" }] },

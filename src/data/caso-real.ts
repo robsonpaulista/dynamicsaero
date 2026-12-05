@@ -36,12 +36,16 @@ export type AbastecimentoVibra = {
   notaDate: string | null;
   notaAmount: number | null;
   notaAtribuicao: string | null;
+  /** Sócio do abastecimento (Sóc.Abast.), quando informado. */
+  partnerId?: string | null;
+  /** Litros da NF que ficam com o Sóc.Abast.; o restante vai no rateio. */
+  litrosProprios?: number | null;
 };
 
 export const CONTAS: ContaPlano[] = CONTAS_PADRAO;
 
 /** Marca do seed importado dos PDFs — troca força recarregar a base remota. */
-export const SEED_OPERACAO = "pdf-etapas-sbje-cruz-v5";
+export const SEED_OPERACAO = "pdf-etapas-sjxe-buriti-v6";
 
 export const PARTNERS = caso.partners as Partner[];
 export const AIRCRAFT = caso.aircraft as Aircraft[];

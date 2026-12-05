@@ -10,24 +10,40 @@ export type ResultadoAlocacaoVibra =
 
 /** Todos os abastecimentos Vibra: importados dos PDFs + incluídos manualmente. */
 export function listarAbastecimentosVibra(): AbastecimentoVibra[] {
-  const manuais: AbastecimentoVibra[] = (getBase().abastecimentosManuais ?? []).map((item) => ({
-    id: item.id,
-    referencia: item.referencia,
-    numeroEntrega: null,
-    date: item.date,
-    icao: item.icao,
-    cidade: item.cidade,
-    destinoIcao: null,
-    litros: item.litros,
-    densidade: null,
-    arquivo: item.arquivo ?? "",
-    anexoUrl: item.anexoUrl ?? "",
-    notaNumero: item.notaNumero,
-    notaDate: item.date,
-    notaAmount: item.notaAmount,
-    notaAtribuicao: null,
-  }));
-  return [...ABASTECIMENTOS_VIBRA, ...manuais].sort(
+  const socios = new Map(
+    (getBase().sociosAbastecimentoVibra ?? []).map((item) => [item.abastecimentoId, item]),
+  );
+  const manuais: AbastecimentoVibra[] = (getBase().abastecimentosManuais ?? []).map((item) => {
+    const socio = socios.get(item.id);
+    return {
+      id: item.id,
+      referencia: item.referencia,
+      numeroEntrega: null,
+      date: item.date,
+      icao: item.icao,
+      cidade: item.cidade,
+      destinoIcao: null,
+      litros: item.litros,
+      densidade: null,
+      arquivo: item.arquivo ?? "",
+      anexoUrl: item.anexoUrl ?? "",
+      notaNumero: item.notaNumero,
+      notaDate: item.date,
+      notaAmount: item.notaAmount,
+      notaAtribuicao: null,
+      partnerId: socio?.partnerId ?? item.partnerId ?? null,
+      litrosProprios: socio?.litrosProprios ?? null,
+    };
+  });
+  const importados: AbastecimentoVibra[] = ABASTECIMENTOS_VIBRA.map((item) => {
+    const socio = socios.get(item.id);
+    return {
+      ...item,
+      partnerId: socio?.partnerId ?? item.partnerId ?? null,
+      litrosProprios: socio?.litrosProprios ?? null,
+    };
+  });
+  return [...importados, ...manuais].sort(
     (left, right) =>
       left.date.localeCompare(right.date) || left.referencia.localeCompare(right.referencia),
   );
@@ -244,6 +260,36 @@ export function desfazerAlocacaoTrechoVibra(legId: string): void {
   limparAlocacoesVibraTrechos([legId]);
 }
 
+/**
+ * Move a NF de um trecho para outro (ex.: SBTE→SD7E → SD7E→SBBR).
+ * Mantém o mesmo comprovante; não revalida origem do 1º trecho.
+ */
+export function moverAlocacaoVibra(
+  legIdOrigem: string,
+  legIdDestino: string,
+): ResultadoAlocacaoVibra {
+  const de = legIdOrigem.trim();
+  const para = legIdDestino.trim();
+  if (!de || !para || de === para) {
+    return { ok: false, motivo: "Trechos inválidos para mover a alocação." };
+  }
+  const atual = (getBase().alocacoesVibra ?? []).find((item) => item.legId === de);
+  if (!atual) {
+    return { ok: false, motivo: "O trecho de origem não tem NF alocada." };
+  }
+  if ((getBase().alocacoesVibra ?? []).some((item) => item.legId === para)) {
+    return { ok: false, motivo: "O trecho de destino já tem NF alocada." };
+  }
+  updateBase((base) => ({
+    ...base,
+    alocacoesVibra: [
+      ...(base.alocacoesVibra ?? []).filter((item) => item.legId !== de),
+      { legId: para, abastecimentoId: atual.abastecimentoId },
+    ],
+  }));
+  return { ok: true };
+}
+
 /** Desfaz todos os trechos ligados a um comprovante. */
 export function desfazerAlocacaoNotaVibra(abastecimentoId: string): void {
   if (!abastecimentoId) return;
@@ -273,6 +319,89 @@ export function definirPartnerOverrideVibra(
       partnerOverridesVibra: socio
         ? [...restantes, { legId: id, partnerId: socio }]
         : restantes,
+    };
+  });
+}
+
+/**
+ * Define o sócio do comprovante/NF (Sóc.Abast.).
+ * Passar `null` remove a atribuição (e os litros próprios).
+ */
+export function definirSocioAbastecimentoVibra(
+  abastecimentoId: string,
+  partnerId: string | null,
+): void {
+  const id = abastecimentoId.trim();
+  if (!id) return;
+  const socio = partnerId?.trim() || null;
+  updateBase((base) => {
+    const atual = (base.sociosAbastecimentoVibra ?? []).find(
+      (item) => item.abastecimentoId === id,
+    );
+    const restantes = (base.sociosAbastecimentoVibra ?? []).filter(
+      (item) => item.abastecimentoId !== id,
+    );
+    const manuais = (base.abastecimentosManuais ?? []).map((item) =>
+      item.id === id ? { ...item, partnerId: socio } : item,
+    );
+    return {
+      ...base,
+      abastecimentosManuais: manuais,
+      sociosAbastecimentoVibra: socio
+        ? [
+            ...restantes,
+            {
+              abastecimentoId: id,
+              partnerId: socio,
+              litrosProprios: atual?.litrosProprios ?? null,
+            },
+          ]
+        : restantes,
+    };
+  });
+}
+
+/**
+ * Litros da NF que ficam com o Sóc.Abast.
+ * O restante vai no rateio. Passar `null` remove o limite (NF inteira no sócio).
+ */
+export function definirLitrosPropriosAbastVibra(
+  abastecimentoId: string,
+  litrosProprios: number | null,
+): void {
+  const id = abastecimentoId.trim();
+  if (!id) return;
+  const litros =
+    litrosProprios == null || !Number.isFinite(litrosProprios)
+      ? null
+      : Math.max(0, litrosProprios);
+  updateBase((base) => {
+    const atual = (base.sociosAbastecimentoVibra ?? []).find(
+      (item) => item.abastecimentoId === id,
+    );
+    if (!atual?.partnerId) return base;
+    const restantes = (base.sociosAbastecimentoVibra ?? []).filter(
+      (item) => item.abastecimentoId !== id,
+    );
+    return {
+      ...base,
+      sociosAbastecimentoVibra: [
+        ...restantes,
+        { abastecimentoId: id, partnerId: atual.partnerId, litrosProprios: litros },
+      ],
+    };
+  });
+}
+
+/** Marca ou remove rateio manual da perna (fatia da NF para o Resp.Vôo). */
+export function definirRateioTrechoVibra(legId: string, ativo: boolean): void {
+  const id = legId.trim();
+  if (!id) return;
+  updateBase((base) => {
+    const restantes = (base.rateiosTrechoVibra ?? []).filter((item) => item.legId !== id);
+    return {
+      ...base,
+      rateiosTrechoVibra: ativo ? [...restantes, { legId: id }] : restantes,
     };
   });
 }

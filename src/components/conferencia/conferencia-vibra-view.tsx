@@ -11,7 +11,15 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useId, useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import {
+  Fragment,
+  useEffect,
+  useId,
+  useMemo,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import { ModalNovoAbastecimento } from "@/components/conferencia/modal-novo-abastecimento";
 import { AcoesRelatorio } from "@/components/relatorios/acoes-relatorio";
 import { FiltrosOperacao } from "@/components/shell/filtros-operacao";
@@ -31,7 +39,10 @@ import { cn, formatBRL, formatDate, formatHours } from "@/lib/format";
 import { corDoSocio } from "@/lib/labels";
 import {
   alocarTrechosVibra,
+  definirLitrosPropriosAbastVibra,
   definirPartnerOverrideVibra,
+  definirRateioTrechoVibra,
+  definirSocioAbastecimentoVibra,
   desfazerAlocacaoNotaVibra,
   desfazerAlocacaoTrechoVibra,
   limparAlocacoesVibraTrechos,
@@ -42,6 +53,7 @@ import {
   legIdsSaidaContinua,
   notasProximasVibra,
   type ConferenciaVibraLinha,
+  type ConferenciaVibraPernaAnterior,
   type NotaVibraProxima,
 } from "@/services/conferencia";
 import { getAircraft, listPartners, monthsLabel, partnerShort } from "@/services/operacao";
@@ -138,11 +150,11 @@ function SelectSocioVibra({ linha }: { linha: ConferenciaVibraLinha }) {
 
   return (
     <select
-      aria-label={`Sócio do trecho ${linha.route}`}
+      aria-label={`Responsável do voo ${linha.route}`}
       title={
         linha.partnerEditado
-          ? "Sócio corrigido nesta conferência (não altera o itinerário)"
-          : "Alterar o sócio deste trecho na conferência Vibra"
+          ? "Responsável corrigido nesta conferência (não altera o itinerário)"
+          : "Alterar o responsável do voo nesta conferência Vibra"
       }
       value={valor}
       onChange={(evento) => {
@@ -173,8 +185,149 @@ function SelectSocioVibra({ linha }: { linha: ConferenciaVibraLinha }) {
   );
 }
 
+function SelectSocioAbast({ linha }: { linha: ConferenciaVibraLinha }) {
+  const socios = listPartners();
+  if (!linha.abastecimentoId) {
+    return <span className="text-tse-muted">—</span>;
+  }
+  const valor = linha.abastPartnerId ?? "";
+  const cor = valor ? corDoSocio(valor) : undefined;
+  const maxLitros = linha.litrosAbast ?? undefined;
+  const litrosProprios =
+    linha.abastLitrosProprios != null ? String(linha.abastLitrosProprios) : "";
+
+  return (
+    <div className="inline-flex flex-col items-center gap-1">
+      <select
+        aria-label={`Sócio do abastecimento ${linha.referencia ?? linha.abastecimentoId}`}
+        title="Sócio do comprovante/NF (Sóc.Abast.)"
+        value={valor}
+        onChange={(evento) => {
+          const escolhido = evento.target.value.trim();
+          definirSocioAbastecimentoVibra(linha.abastecimentoId!, escolhido || null);
+        }}
+        className={cn(
+          "h-7 max-w-[8.5rem] cursor-pointer rounded-full border bg-white px-2 text-[12px] font-bold outline-none transition focus:border-[#C4A77D]",
+          valor
+            ? "border-[#C4A77D] text-[#101820] shadow-[inset_0_0_0_1px_rgba(196,167,125,0.35)]"
+            : "border-[#E5E7EB] text-[#101820]",
+        )}
+        style={cor ? { color: cor } : undefined}
+      >
+        <option value="">Sem sócio</option>
+        {socios.map((socio) => (
+          <option key={socio.id} value={socio.id}>
+            {partnerShort(socio.id)}
+          </option>
+        ))}
+      </select>
+      {valor && linha.primeiroDoGrupo ? (
+        <label className="flex items-center gap-1 text-[10px] text-tse-muted">
+          <span className="shrink-0">meus L</span>
+          <input
+            type="number"
+            inputMode="decimal"
+            min={0}
+            max={maxLitros}
+            step="0.1"
+            placeholder={maxLitros != null ? String(maxLitros) : "NF"}
+            title="Litros desta NF que ficam com o Sóc.Abast. (o restante vai no rateio)"
+            defaultValue={litrosProprios}
+            key={`${linha.abastecimentoId}-${linha.abastLitrosProprios ?? "x"}`}
+            onBlur={(evento) => {
+              const bruto = evento.target.value.trim().replace(",", ".");
+              if (!bruto) {
+                definirLitrosPropriosAbastVibra(linha.abastecimentoId!, null);
+                return;
+              }
+              const n = Number(bruto);
+              if (!Number.isFinite(n) || n < 0) return;
+              const teto = maxLitros != null ? Math.min(n, maxLitros) : n;
+              definirLitrosPropriosAbastVibra(linha.abastecimentoId!, teto);
+            }}
+            className="h-6 w-14 rounded-md border border-[#E5E7EB] bg-white px-1 text-center text-[11px] font-semibold tabular-nums text-tse-text outline-none focus:border-[#C4A77D]"
+          />
+        </label>
+      ) : null}
+    </div>
+  );
+}
+
 const botaoIconeClass =
   "inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-transparent text-tse-muted transition hover:border-[#E5E7EB] hover:bg-[#F5F6F8] hover:text-[#101820]";
+
+function CardPernaAnterior({ anterior }: { anterior: ConferenciaVibraPernaAnterior }) {
+  return (
+    <article className="rounded-3xl border border-[#E8D7B8] bg-[#FBF8F3] px-4 py-3 shadow-[0_2px_12px_rgba(196,167,125,0.12)]">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-[10px] font-bold tracking-[0.12em] text-[#8A6E45] uppercase">
+            Perna anterior
+          </p>
+          <Link
+            href={`/itinerarios/${anterior.itineraryId}`}
+            className="mt-0.5 block text-[14px] leading-snug font-bold text-[#101820] hover:underline"
+          >
+            {anterior.route}
+          </Link>
+          <p className="mt-0.5 text-[12px] text-tse-muted tabular-nums">
+            {formatDate(anterior.date)}
+            {anterior.blockHours > 0 ? ` · ${formatHours(anterior.blockHours)}` : ""}
+            {anterior.litrosCalc > 0 ? ` · prev. ${formatLitros(anterior.litrosCalc)}` : ""}
+          </p>
+        </div>
+        <span className="shrink-0 rounded-full bg-white px-2.5 py-0.5 text-[11px] font-bold text-[#8A6E45] ring-1 ring-[#E8D7B8]">
+          {anterior.rateioParticipacao ? "Participação" : partnerShort(anterior.partnerId)}
+        </span>
+      </div>
+    </article>
+  );
+}
+
+function LinhaPernaAnterior({ anterior }: { anterior: ConferenciaVibraPernaAnterior }) {
+  return (
+    <tr className="border-y border-[#E8D7B8] bg-[#FBF8F3]">
+      <td className={tdClass} />
+      <td className={`${tdClass} whitespace-nowrap`}>
+        <span className="inline-flex items-center rounded-full bg-white px-2.5 py-0.5 text-[11px] font-bold tracking-wide text-[#8A6E45] uppercase ring-1 ring-[#E8D7B8]">
+          Perna anterior
+        </span>
+      </td>
+      <td className={`${tdClass} text-right text-tse-muted`}>—</td>
+      <td className={`${tdClass} text-right text-tse-muted`}>—</td>
+      <td className={`${tdClass} text-center text-tse-muted`}>—</td>
+      <td className={`${tdClass} text-center text-tse-muted`}>—</td>
+      <td className={`${tdClass} whitespace-nowrap tabular-nums font-semibold text-[#101820]`}>
+        {formatDate(anterior.date)}
+      </td>
+      <td className={`${tdClass} max-w-[240px] truncate`}>
+        <Link
+          href={`/itinerarios/${anterior.itineraryId}`}
+          className="font-semibold text-[#8A6E45] hover:underline"
+          title="Abrir itinerário da perna anterior"
+        >
+          {anterior.route}
+        </Link>
+      </td>
+      <td className={`${tdClass} text-right tabular-nums font-semibold text-[#101820]`}>
+        {anterior.blockHours > 0 ? formatHours(anterior.blockHours) : "—"}
+      </td>
+      <td className={`${tdClass} text-center tabular-nums text-[#8A6E45]`}>
+        {anterior.litrosCalc > 0 ? formatLitros(anterior.litrosCalc) : "—"}
+      </td>
+      <td className={`${tdClass} text-center`}>
+        <span
+          className="inline-flex rounded-full bg-white px-2.5 py-0.5 text-[12px] font-bold"
+          style={{
+            color: anterior.rateioParticipacao ? "#8A6E45" : corDoSocio(anterior.partnerId),
+          }}
+        >
+          {anterior.rateioParticipacao ? "Participação" : partnerShort(anterior.partnerId)}
+        </span>
+      </td>
+    </tr>
+  );
+}
 
 function ordenarLinhas(itens: ConferenciaVibraLinha[], ordenacao: Ordenacao): ConferenciaVibraLinha[] {
   const { coluna, ordem } = ordenacao;
@@ -274,9 +427,92 @@ function hintChecagem(linha: ConferenciaVibraLinha): string | undefined {
   return partes.filter(Boolean).join(" · ") || undefined;
 }
 
+/** Sócio que recebe a fatia da NF neste trecho (rateio → Resp.Vôo). */
+function socioCreditadoLinha(linha: ConferenciaVibraLinha): string | null {
+  if (linha.abastecimentoId && linha.abastPartnerId) {
+    if (!linha.rateioParticipacao && linha.rateioTrecho) return linha.partnerId;
+    if (
+      !linha.rateioParticipacao &&
+      linha.abastLitrosProprios != null &&
+      linha.partnerId !== linha.abastPartnerId
+    ) {
+      return linha.partnerId;
+    }
+    if (!linha.rateioParticipacao) return linha.abastPartnerId;
+  }
+  if (linha.rateioParticipacao) return null;
+  return linha.partnerId;
+}
+
 function linhaTemSocio(linha: ConferenciaVibraLinha, socioId: string): boolean {
-  if (linha.rateioParticipacao) return false;
-  return linha.partnerId === socioId;
+  return socioCreditadoLinha(linha) === socioId;
+}
+
+function linhaTemRateio(linha: ConferenciaVibraLinha): boolean {
+  if (linha.rateioTrecho) return true;
+  return Boolean(
+    linha.abastecimentoId &&
+      linha.abastPartnerId &&
+      linha.abastLitrosProprios != null &&
+      !linha.rateioParticipacao &&
+      linha.partnerId !== linha.abastPartnerId,
+  );
+}
+
+function SeloRateio({ linha }: { linha: ConferenciaVibraLinha }) {
+  if (!linhaTemRateio(linha)) return null;
+  return (
+    <span className="inline-flex rounded-full bg-[#F3F4F6] px-2 py-0.5 text-[10px] font-bold tracking-wide text-tse-muted uppercase">
+      rateio
+    </span>
+  );
+}
+
+/** Clique no consumo previsto marca/desmarca rateio só nesta perna. */
+function ConsumoComRateio({
+  linha,
+  className,
+}: {
+  linha: ConferenciaVibraLinha;
+  className?: string;
+}) {
+  const podeMarcar = Boolean(linha.abastecimentoId);
+  const rotulo = linha.litrosCalc > 0 ? formatLitros(linha.litrosCalc) : "—";
+  if (!podeMarcar) {
+    return <span className={cn("text-tse-muted", className)}>{rotulo}</span>;
+  }
+  return (
+    <button
+      type="button"
+      aria-pressed={linha.rateioTrecho}
+      title={
+        linha.rateioTrecho
+          ? "Remover rateio desta perna"
+          : "Marcar esta perna como rateio"
+      }
+      onClick={() => definirRateioTrechoVibra(linha.legId, !linha.rateioTrecho)}
+      className={cn(
+        "inline-flex flex-col items-center gap-1 rounded-md px-1 py-0.5 text-tse-muted transition hover:bg-[#F7F8F9] hover:text-tse-text",
+        className,
+      )}
+    >
+      <span className="tabular-nums">{rotulo}</span>
+      <SeloRateio linha={linha} />
+    </button>
+  );
+}
+
+function rotuloLitrosSocio(item: {
+  litros: number;
+  handoffLitros: number;
+}): string {
+  const rateio = item.handoffLitros;
+  const abastecimento = Math.max(0, item.litros - rateio);
+  if (rateio > 0 && abastecimento > 0) {
+    return `${formatLitros(abastecimento)} de abastecimento + ${formatLitros(rateio)} de rateio`;
+  }
+  if (rateio > 0) return `${formatLitros(rateio)} de rateio`;
+  return formatLitros(item.litros);
 }
 
 type FiltroAbastecimento = "todos" | "com" | "sem";
@@ -296,6 +532,11 @@ export function ConferenciaVibraView() {
   const { aircraftId, months, partnerId } = useOperacao();
   const [filtroSocio, setFiltroSocio] = useState<string | null>(null);
   const [filtroAbast, setFiltroAbast] = useState<FiltroAbastecimento>("todos");
+  /**
+   * Oculta trechos anteriores ao 1º abastecimento.
+   * A perna anterior permanece só como destaque de contexto.
+   */
+  const [ocultarAntesPernaAnterior, setOcultarAntesPernaAnterior] = useState<boolean>(true);
   const [ordenacao, setOrdenacao] = useState<Ordenacao>({ coluna: "abast", ordem: "asc" });
   const [selecionados, setSelecionados] = useState<Set<string>>(new Set());
   const [modalAlocar, setModalAlocar] = useState<boolean>(false);
@@ -306,6 +547,7 @@ export function ConferenciaVibraView() {
   useEffect(() => {
     setFiltroSocio(null);
     setFiltroAbast("todos");
+    setOcultarAntesPernaAnterior(true);
     setSelecionados(new Set());
     setModalAlocar(false);
   }, [aircraftId, months, partnerId]);
@@ -330,17 +572,52 @@ export function ConferenciaVibraView() {
 
   const dados = useMemo(
     () => conferenciaVibraManual(months, aircraftId),
-    [months, aircraftId, base.alocacoesVibra, base.abastecimentosManuais, base.partnerOverridesVibra],
+    [
+      months,
+      aircraftId,
+      base.alocacoesVibra,
+      base.abastecimentosManuais,
+      base.partnerOverridesVibra,
+      base.sociosAbastecimentoVibra,
+      base.rateiosTrechoVibra,
+    ],
   );
+
+  /** 1º trecho do 1º abastecimento — início da conferência (leva o destaque da perna anterior). */
+  const corteInicioConferencia = useMemo(() => {
+    for (const linha of dados.linhas) {
+      if (linha.pernaAnterior) {
+        return { date: linha.date, ordem: linha.ordem, legId: linha.legId };
+      }
+    }
+    return null;
+  }, [dados.linhas]);
 
   const linhasFiltradas = useMemo(() => {
     return dados.linhas.filter((linha) => {
       if (filtroSocio && !linhaTemSocio(linha, filtroSocio)) return false;
       if (filtroAbast === "com" && !linhaTemAbastecimento(linha)) return false;
       if (filtroAbast === "sem" && linhaTemAbastecimento(linha)) return false;
+      // Corta no 1º abast.: some Fortaleza→Teresina e demais voos anteriores;
+      // a perna anterior só aparece no destaque acima da 1ª NF.
+      if (
+        ocultarAntesPernaAnterior &&
+        corteInicioConferencia &&
+        (linha.date < corteInicioConferencia.date ||
+          (linha.date === corteInicioConferencia.date &&
+            linha.ordem < corteInicioConferencia.ordem))
+      ) {
+        return false;
+      }
       return true;
     });
-  }, [dados.linhas, filtroSocio, filtroAbast]);
+  }, [
+    dados.linhas,
+    filtroSocio,
+    filtroAbast,
+    ocultarAntesPernaAnterior,
+    corteInicioConferencia,
+  ]);
 
   const linhas = useMemo(
     () => ordenarLinhas(linhasFiltradas, ordenacao),
@@ -387,6 +664,8 @@ export function ConferenciaVibraView() {
       base.alocacoesVibra,
       base.abastecimentosManuais,
       base.partnerOverridesVibra,
+      base.sociosAbastecimentoVibra,
+      base.rateiosTrechoVibra,
     ],
   );
 
@@ -614,8 +893,10 @@ export function ConferenciaVibraView() {
                     </div>
                     <dl className="mt-2 space-y-1 tabular-nums">
                       <div className="flex items-baseline justify-between gap-2">
-                        <dt className="text-tse-muted">Litros NF</dt>
-                        <dd>{formatLitros(item.litros)}</dd>
+                        <dt className="shrink-0 text-tse-muted">Litros NF</dt>
+                        <dd className="text-right text-[12px] leading-snug">
+                          {rotuloLitrosSocio(item)}
+                        </dd>
                       </div>
                       <div className="flex items-baseline justify-between gap-2">
                         <dt className="text-tse-muted">R$/L médio</dt>
@@ -662,6 +943,23 @@ export function ConferenciaVibraView() {
               </button>
             );
           })}
+          {corteInicioConferencia ? (
+            <button
+              type="button"
+              aria-pressed={ocultarAntesPernaAnterior}
+              onClick={() => setOcultarAntesPernaAnterior((atual) => !atual)}
+              title="Oculta os voos anteriores ao 1º abastecimento; a perna anterior fica só no destaque"
+              className={`rounded-full px-3 py-1.5 text-[13px] font-semibold transition ${
+                ocultarAntesPernaAnterior
+                  ? "bg-[#8A6E45] text-white"
+                  : "bg-[#F2F2F2] text-tse-muted hover:text-tse-text"
+              }`}
+            >
+              {ocultarAntesPernaAnterior
+                ? "Voos anteriores ocultos"
+                : "Ocultar voos anteriores"}
+            </button>
+          ) : null}
         </div>
       </section>
 
@@ -699,8 +997,11 @@ export function ConferenciaVibraView() {
             {linhas.map((linha) => {
               const marcada = selecionados.has(linha.legId);
               return (
+                <Fragment key={linha.key}>
+                  {linha.pernaAnterior ? (
+                    <CardPernaAnterior anterior={linha.pernaAnterior} />
+                  ) : null}
                 <article
-                  key={linha.key}
                   className={cn(
                     "rounded-3xl border bg-white p-4 shadow-[0_2px_12px_rgba(15,23,42,0.04)] transition",
                     marcada ? "border-tse-yellow bg-[#FBF8F3]" : "border-[#ECEEF2]",
@@ -720,10 +1021,26 @@ export function ConferenciaVibraView() {
                           linha={linha}
                           className="block text-[14px] leading-snug font-bold text-[#101820] hover:underline"
                         />
-                        <p className="mt-0.5 text-[12px] text-tse-muted tabular-nums">
-                          {formatDate(linha.date)}
-                          {linha.blockHours > 0 ? ` · ${formatHours(linha.blockHours)}` : ""}
-                          {linha.litrosCalc > 0 ? ` · prev. ${formatLitros(linha.litrosCalc)}` : ""}
+                        <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[12px] text-tse-muted tabular-nums">
+                          <span>
+                            {formatDate(linha.date)}
+                            {linha.blockHours > 0 ? ` · ${formatHours(linha.blockHours)}` : ""}
+                            {linha.litrosCalc > 0
+                              ? ` · prev. ${formatLitros(linha.litrosCalc)}`
+                              : ""}
+                          </span>
+                          <SeloRateio linha={linha} />
+                          {linha.abastecimentoId ? (
+                            <button
+                              type="button"
+                              className="text-[10px] font-semibold tracking-wide text-[#B0B6BF] uppercase hover:text-tse-muted"
+                              onClick={() =>
+                                definirRateioTrechoVibra(linha.legId, !linha.rateioTrecho)
+                              }
+                            >
+                              {linha.rateioTrecho ? "tirar rateio" : "marcar rateio"}
+                            </button>
+                          ) : null}
                         </p>
                       </div>
                     </div>
@@ -740,6 +1057,7 @@ export function ConferenciaVibraView() {
 
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#F1F2F5] pt-3">
                     <div className="flex flex-wrap items-center gap-2">
+                      <SelectSocioAbast linha={linha} />
                       <SelectSocioVibra linha={linha} />
                       {linha.referencia ? (
                         linha.anexoUrl ? (
@@ -806,6 +1124,7 @@ export function ConferenciaVibraView() {
                     ) : null}
                   </div>
                 </article>
+                </Fragment>
               );
             })}
           </div>
@@ -855,6 +1174,7 @@ export function ConferenciaVibraView() {
                 >
                   Abastecido?
                 </CabecalhoOrdenavel>
+                <th className={`${thClass} text-center`}>Sóc.Abast.</th>
                 <CabecalhoOrdenavel coluna="data" atual={ordenacao} onOrdenar={alternarOrdenacao}>
                   Data voo
                 </CabecalhoOrdenavel>
@@ -891,8 +1211,11 @@ export function ConferenciaVibraView() {
               {linhas.map((linha) => {
                 const marcada = selecionados.has(linha.legId);
                 return (
+                  <Fragment key={linha.key}>
+                    {linha.pernaAnterior ? (
+                      <LinhaPernaAnterior anterior={linha.pernaAnterior} />
+                    ) : null}
                   <tr
-                    key={linha.key}
                     className={cn(trClass, marcada && "bg-[#F7FAFF]")}
                     title={hintChecagem(linha)}
                   >
@@ -979,6 +1302,9 @@ export function ConferenciaVibraView() {
                         </span>
                       )}
                     </td>
+                    <td className={`${tdClass} text-center`}>
+                      <SelectSocioAbast linha={linha} />
+                    </td>
                     <td className={`${tdClass} whitespace-nowrap tabular-nums`}>
                       {formatDate(linha.date)}
                     </td>
@@ -991,13 +1317,14 @@ export function ConferenciaVibraView() {
                     <td className={`${tdClass} text-right tabular-nums`}>
                       {linha.blockHours > 0 ? formatHours(linha.blockHours) : "—"}
                     </td>
-                    <td className={`${tdClass} text-center tabular-nums text-tse-muted`}>
-                      {linha.litrosCalc > 0 ? formatLitros(linha.litrosCalc) : "—"}
+                    <td className={`${tdClass} text-center`}>
+                      <ConsumoComRateio linha={linha} />
                     </td>
                     <td className={`${tdClass} text-center`}>
                       <SelectSocioVibra linha={linha} />
                     </td>
                   </tr>
+                  </Fragment>
                 );
               })}
             </tbody>
@@ -1013,7 +1340,7 @@ export function ConferenciaVibraView() {
                 <td className={`${tdClass} text-right font-bold tabular-nums`}>
                   {formatBRL(totaisFiltrados.valor)}
                 </td>
-                <td className={tdClass} colSpan={6} />
+                <td className={tdClass} colSpan={7} />
               </tr>
             </tfoot>
           </table>

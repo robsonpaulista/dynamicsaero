@@ -358,6 +358,23 @@ export type PartnerOverrideVibra = {
   partnerId: string;
 };
 
+/** Sócio atribuído ao comprovante/NF Vibra (Sóc.Abast.). */
+export type SocioAbastecimentoVibra = {
+  abastecimentoId: string;
+  partnerId: string;
+  /**
+   * Litros da NF que ficam com o Sóc.Abast.
+   * O restante vai no rateio (Resp.Vôo das pernas marcadas ou dos outros sócios do grupo).
+   * Ex.: Humberto abastece 617 L mas declara só 120 L seus.
+   */
+  litrosProprios?: number | null;
+};
+
+/** Perna marcada manualmente para rateio (fatia da NF vai ao Resp.Vôo). */
+export type RateioTrechoVibra = {
+  legId: string;
+};
+
 /** Abastecimento incluído manualmente na conferência Vibra. */
 export type AbastecimentoManual = {
   id: string;

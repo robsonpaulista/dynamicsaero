@@ -648,6 +648,8 @@ export type ConferenciaVibraTrecho = {
   rateioParticipacao: boolean;
   /** Sócio corrigido manualmente na aba Vibra (não altera o itinerário). */
   partnerEditado: boolean;
+  /** Perna marcada manualmente para rateio (fatia da NF ao Resp.Vôo). */
+  rateioTrecho: boolean;
   /** Trecho em dia diferente do abastecimento (janela vizinha). */
   diaVizinho: boolean;
   /** Diferença em dias vs data do abastecimento (negativo = antes). */
@@ -680,6 +682,15 @@ export type ConferenciaVibraLinha = {
   rateioParticipacao: boolean;
   /** Sócio corrigido manualmente na aba Vibra (não altera o itinerário). */
   partnerEditado: boolean;
+  /** Sócio do comprovante/NF (Sóc.Abast.). */
+  abastPartnerId: string | null;
+  /**
+   * Litros da NF que ficam com o Sóc.Abast. (ex.: 120 de 617).
+   * Só faz sentido com abastecimento; null = sem limite informado.
+   */
+  abastLitrosProprios: number | null;
+  /** Perna marcada manualmente para rateio. */
+  rateioTrecho: boolean;
   route: string;
   fromIcao: string;
   toIcao: string;
@@ -707,6 +718,27 @@ export type ConferenciaVibraLinha = {
   saldoAposTrecho: number | null;
   status: ConferenciaVibraStatus;
   detalhe: string;
+  /**
+   * Perna imediatamente anterior na sequência da aeronave.
+   * Preenchida só no 1º trecho do primeiro abastecimento (ex.: 12/04).
+   */
+  pernaAnterior: ConferenciaVibraPernaAnterior | null;
+};
+
+/** Trecho anterior ao início de uma NF (contexto visual na grade). */
+export type ConferenciaVibraPernaAnterior = {
+  legId: string;
+  itineraryId: string;
+  route: string;
+  date: string;
+  /** Ordem na sequência da aeronave (para cortar voos anteriores). */
+  ordem: number;
+  blockHours: number;
+  litrosCalc: number;
+  partnerId: string;
+  rateioParticipacao: boolean;
+  fromIcao: string;
+  toIcao: string;
 };
 
 /** Comprovante Vibra sem trecho casado. */
@@ -743,6 +775,10 @@ export type ConferenciaVibraSolicitante = {
   precoLitroMedio: number | null;
   trechos: number;
   abastecimentos: number;
+  /** Litros NF recebidos via handoff (Resp.Vôo ≠ Sóc.Abast.). */
+  handoffLitros: number;
+  /** Pernas creditadas por handoff. */
+  handoffTrechos: number;
 };
 
 export type ConferenciaVibraPorData = {
@@ -790,6 +826,10 @@ type GrupoAbastMatch = {
   notaDate: string | null;
   anexoUrl?: string;
   precoLitro: number | null;
+  /** Sócio atribuído ao comprovante/NF (Sóc.Abast.). */
+  partnerId: string | null;
+  /** Litros da NF que ficam com o Sóc.Abast.; null = regra padrão / NF inteira. */
+  litrosProprios: number | null;
   trechosVizinhos: boolean;
   trechos: ConferenciaVibraTrecho[];
   litrosCalc: number;
@@ -799,8 +839,11 @@ type GrupoAbastMatch = {
 };
 
 /**
- * Rateia litros e valor de cada NF pelos trechos ligados.
- * Peso = consumo previsto do trecho; litros creditados = cota da NF (não o consumo).
+ * Totais por sócio na Vibra.
+ * Com Sóc.Abast.:
+ * - Pernas marcadas como rateio → consumo previsto (ex.: 271,7 L) vai ao Resp.Vôo
+ * - Restante da NF (litros/valor) fica com o Sóc.Abast.
+ * Sem Sóc.Abast.: rateio antigo pelo Resp.Vôo / participação.
  */
 function agregarSolicitantesVibra(
   grupos: GrupoAbastMatch[],
@@ -818,6 +861,8 @@ function agregarSolicitantesVibra(
       combustivel: 0,
       litros: 0,
       trechos: 0,
+      handoffLitros: 0,
+      handoffTrechos: 0,
       abasts: new Set<string>(),
     };
     mapa.set(partnerId, atual);
@@ -829,17 +874,100 @@ function agregarSolicitantesVibra(
     combustivel: number,
     litros: number,
     abastecimentoId: string,
+    opcoes?: { trechos?: number; handoff?: boolean },
   ) => {
     const atual = garantir(partnerId);
     atual.combustivel = centavos(atual.combustivel + combustivel);
     atual.litros += litros;
-    atual.trechos += 1;
+    atual.trechos += opcoes?.trechos ?? 1;
     atual.abasts.add(abastecimentoId);
+    if (opcoes?.handoff) {
+      atual.handoffLitros += litros;
+      atual.handoffTrechos += opcoes.trechos ?? 1;
+    }
   };
 
   for (const grupo of grupos) {
     if (grupo.trechos.length === 0) continue;
     const amount = grupo.amount ?? 0;
+
+    // Com Sóc.Abast.:
+    // - Litros próprios informados (ex.: 120 de 617): sócio fica com esse tanto;
+    //   restante → rateio (pernas marcadas, senão Resp.Vôo ≠ Sóc.Abast.).
+    // - Sem litros próprios: pernas marcadas levam o consumo previsto; resto no Sóc.Abast.
+    if (grupo.partnerId) {
+      const marcados = grupo.trechos.filter(
+        (trecho) => trecho.rateioTrecho && !trecho.rateioParticipacao,
+      );
+      const outrosResp = grupo.trechos.filter(
+        (trecho) =>
+          !trecho.rateioParticipacao &&
+          trecho.partnerId !== grupo.partnerId,
+      );
+
+      if (grupo.litrosProprios != null && Number.isFinite(grupo.litrosProprios)) {
+        let litrosAbast = Math.min(Math.max(0, grupo.litrosProprios), grupo.litros);
+        let litrosRateio = Math.max(0, grupo.litros - litrosAbast);
+        const destinatarios = marcados.length > 0 ? marcados : outrosResp;
+        if (litrosRateio > 0 && destinatarios.length === 0) {
+          litrosAbast = grupo.litros;
+          litrosRateio = 0;
+        }
+        const previsto =
+          destinatarios.reduce((soma, trecho) => soma + trecho.litros, 0) ||
+          destinatarios.length;
+        const valorRateio =
+          grupo.litros > 0 ? amount * (litrosRateio / grupo.litros) : 0;
+        const valorAbast = centavos(amount - valorRateio);
+
+        for (const trecho of destinatarios) {
+          const peso =
+            previsto > 0 ? trecho.litros / previsto : 1 / Math.max(destinatarios.length, 1);
+          creditar(
+            trecho.partnerId,
+            valorRateio * peso,
+            litrosRateio * peso,
+            grupo.abastecimentoId,
+            { handoff: true },
+          );
+        }
+        if (litrosAbast > 0 || valorAbast > 0) {
+          creditar(grupo.partnerId, valorAbast, litrosAbast, grupo.abastecimentoId, {
+            trechos: Math.max(grupo.trechos.length - destinatarios.length, 1),
+          });
+        }
+        continue;
+      }
+
+      const previstoRateio = marcados.reduce((soma, trecho) => soma + trecho.litros, 0);
+      const litrosRateio = Math.min(previstoRateio, grupo.litros);
+      const fatorRateio = previstoRateio > 0 ? litrosRateio / previstoRateio : 0;
+      const litrosAbast = Math.max(0, grupo.litros - litrosRateio);
+      const valorRateio =
+        grupo.litros > 0 ? amount * (litrosRateio / grupo.litros) : 0;
+      const valorAbast = centavos(amount - valorRateio);
+
+      for (const trecho of marcados) {
+        const peso =
+          previstoRateio > 0
+            ? trecho.litros / previstoRateio
+            : 1 / Math.max(marcados.length, 1);
+        creditar(
+          trecho.partnerId,
+          valorRateio * peso,
+          trecho.litros * fatorRateio,
+          grupo.abastecimentoId,
+          { handoff: true },
+        );
+      }
+      if (litrosAbast > 0 || valorAbast > 0) {
+        creditar(grupo.partnerId, valorAbast, litrosAbast, grupo.abastecimentoId, {
+          trechos: Math.max(grupo.trechos.length - marcados.length, 1),
+        });
+      }
+      continue;
+    }
+
     const somaLitrosTrechos = grupo.trechos.reduce((soma, item) => soma + item.litros, 0);
 
     for (const trecho of grupo.trechos) {
@@ -970,6 +1098,9 @@ function listarTrechosVibra(aircraftFilter: string): TrechoComIcao[] {
   const overrides = new Map(
     (getBase().partnerOverridesVibra ?? []).map((item) => [item.legId, item.partnerId]),
   );
+  const rateiosMarcados = new Set(
+    (getBase().rateiosTrechoVibra ?? []).map((item) => item.legId),
+  );
   const trechos: TrechoComIcao[] = [];
   for (const trip of getBase().itineraries) {
     if (trip.status === "cancelado") continue;
@@ -992,6 +1123,7 @@ function listarTrechosVibra(aircraftFilter: string): TrechoComIcao[] {
           ? false
           : allocationDoVoo(trip) === "participacao",
         partnerEditado,
+        rateioTrecho: rateiosMarcados.has(leg.id),
         diaVizinho: false,
         deltaDias: 0,
         eloFora: false,
@@ -1194,6 +1326,8 @@ export function conferenciaVibraPorDataDoc(
         notaDate: abast.notaDate,
         anexoUrl: abast.anexoUrl,
         precoLitro: amount != null && abast.litros > 0 ? amount / abast.litros : null,
+        partnerId: abast.partnerId ?? null,
+        litrosProprios: abast.litrosProprios ?? null,
         trechosVizinhos: false,
         trechos: [],
         litrosCalc: 0,
@@ -1216,6 +1350,7 @@ export function conferenciaVibraPorDataDoc(
       partnerId: trecho.partnerId,
       rateioParticipacao: trecho.rateioParticipacao,
       partnerEditado: trecho.partnerEditado,
+      rateioTrecho: trecho.rateioTrecho,
       diaVizinho: delta !== 0,
       deltaDias: delta,
       eloFora: !(trecho.fromIcao === abast.icao || trecho.toIcao === abast.icao),
@@ -1340,6 +1475,9 @@ export function conferenciaVibraPorDataDoc(
         partnerId: base.partnerId,
         rateioParticipacao: base.rateioParticipacao,
         partnerEditado: base.partnerEditado,
+        abastPartnerId: null,
+        abastLitrosProprios: null,
+        rateioTrecho: base.rateioTrecho,
         route: base.route,
         fromIcao: base.fromIcao,
         toIcao: base.toIcao,
@@ -1364,6 +1502,7 @@ export function conferenciaVibraPorDataDoc(
         saldoAposTrecho: null,
         status: "sem_abast",
         detalhe: "Sem NF alocada — selecione o trecho e escolha um comprovante.",
+        pernaAnterior: null,
       };
     }
 
@@ -1385,6 +1524,9 @@ export function conferenciaVibraPorDataDoc(
       partnerId: base.partnerId,
       rateioParticipacao: base.rateioParticipacao,
       partnerEditado: base.partnerEditado,
+      abastPartnerId: grupo.partnerId,
+      abastLitrosProprios: grupo.litrosProprios,
+      rateioTrecho: base.rateioTrecho,
       route: base.route,
       fromIcao: base.fromIcao,
       toIcao: base.toIcao,
@@ -1410,8 +1552,46 @@ export function conferenciaVibraPorDataDoc(
       saldoAposTrecho,
       status,
       detalhe,
+      pernaAnterior: null,
     };
   });
+
+  // Só destaca a perna anterior do primeiro abastecimento (12/04).
+  const primeiroAbast = abastecimentos
+    .slice()
+    .sort(
+      (left, right) =>
+        left.date.localeCompare(right.date) ||
+        left.referencia.localeCompare(right.referencia),
+    )[0];
+  if (primeiroAbast) {
+    const linhaPrimeiro = linhas.find(
+      (linha) =>
+        linha.primeiroDoGrupo && linha.abastecimentoId === primeiroAbast.id,
+    );
+    if (linhaPrimeiro) {
+      const sequenciaCompleta = listarTrechosVibra(aircraftFilter);
+      const indice = sequenciaCompleta.findIndex(
+        (trecho) => trecho.legId === linhaPrimeiro.legId,
+      );
+      const anterior = indice > 0 ? sequenciaCompleta[indice - 1] : null;
+      if (anterior && alocPorLeg.get(anterior.legId) !== linhaPrimeiro.abastecimentoId) {
+        linhaPrimeiro.pernaAnterior = {
+          legId: anterior.legId,
+          itineraryId: anterior.itineraryId,
+          route: anterior.route,
+          date: anterior.date,
+          ordem: anterior.ordem,
+          blockHours: anterior.blockHours,
+          litrosCalc: anterior.litros,
+          partnerId: anterior.partnerId,
+          rateioParticipacao: anterior.rateioParticipacao,
+          fromIcao: anterior.fromIcao,
+          toIcao: anterior.toIcao,
+        };
+      }
+    }
+  }
 
   const alocadosIds = new Set(alocPorLeg.values());
   const orfaos: ConferenciaVibraOrfa[] = abastecimentos.filter(

@@ -134,7 +134,6 @@ export const AERODROMOS: Record<string, string> = {
   SJXE: "Buriti dos Lopes",
   SJ4Z: "Paes Landim",
   SNOZ: "Paço do Lumiar",
-  SIXE: "Eldorado do Sul",
   SWKQ: "São Raimundo Nonato",
 };
 
